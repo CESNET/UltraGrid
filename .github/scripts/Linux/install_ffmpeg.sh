@@ -61,9 +61,6 @@ install_svt() {
         # TODO TOREMOVE the next line when not needed
         sed -i 's/\.p\.pix_fmts/.pix_fmts/' SVT-VP9/ffmpeg_plugin/master-*.patch
         git am -3 SVT-VP9/ffmpeg_plugin/master-*.patch
-        # TOD TOREMOVE when not needed
-        sed 's/\* avctx->ticks_per_frame//' libavcodec/libsvt_vp9.c >fix
-        mv fix libavcodec/libsvt_vp9.c
 }
 
 # The NV Video Codec SDK headers version 12.0 implies driver v520.56.06 in Linux
