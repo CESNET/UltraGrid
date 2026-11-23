@@ -81,6 +81,11 @@ brew install "$@"
 mkdir $TEMP_INST
 cd $TEMP_INST
 
+HOMEBREW_PREFIX=$(brew --prefix)
+sed '/^Requires\.private/ s/^/# /'\
+ "$HOMEBREW_PREFIX"/lib/pkgconfig/fluidsynth.pc > override
+sudo mv override "$HOMEBREW_PREFIX"/lib/pkgconfig/fluidsynth.pc
+
 "$srcroot/.github/scripts/macOS/install_dylibbundler_v2.sh"
 
 # Install cross-platform deps
