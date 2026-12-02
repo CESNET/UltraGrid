@@ -345,7 +345,7 @@ if test "$req_man" != no; then
         AC_PATH_PROGS(A2X, [asciidoctor a2x], [:])
         if test "$A2X" != :; then
                 man=yes
-                MANPAGES=uv.1
+                MANPAGES=share/man/man1/uv.1
         fi
 fi
 
@@ -3805,7 +3805,7 @@ AC_ARG_ENABLE(reflector,
 if test "$reflector_req" != no; then
         REFLECTOR_TARGET=bin/hd-rum-transcode
         if test "$man" = yes; then
-                MANPAGES="$MANPAGES hd-rum-transcode.1"
+                MANPAGES="$MANPAGES share/man/man1/hd-rum-transcode.1"
         fi
 fi
 AC_SUBST(REFLECTOR_TARGET)

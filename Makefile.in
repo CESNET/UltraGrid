@@ -556,6 +556,7 @@ clean:
 	$(COND_SILENCE)-rm -rf @TOREMOVE@ @MODULES@ @LIB_GENERATED_HEADERS@
 	$(COND_SILENCE)-rm -rf $(DEP_FILES)
 	$(COND_SILENCE)-rm -rf bin/shaders
+	$(COND_SILENCE)-rm -f $(man)
 	$(COND_SILENCE)-rm -f bin/uv.pdb
 	$(COND_SILENCE)if [ -f "gui/QT/Makefile" ]; then make -C gui/QT/ clean; fi
 
@@ -577,15 +578,17 @@ cscope:
 doc:
 	cd $(srcdir) && doxygen Doxyfile
 
-uv.1: $(TARGET)
+share/man/man1/uv.1: $(TARGET)
 	$(MKDIR_P) $$(dirname $@)
 	@A2X=$(A2X) UV_PATH=bin $(srcdir)/data/make_man.sh uv
+	@mv uv.1 $@
 
-hd-rum-transcode.1: $(REFLECTOR_TARGET)
+share/man/man1/hd-rum-transcode.1: $(REFLECTOR_TARGET)
 	$(MKDIR_P) $$(dirname $@)
 	@A2X=$(A2X) UV_PATH=bin $(srcdir)/data/make_man.sh hd-rum-transcode
+	@mv hd-rum-transcode.1 $@
 
-man: uv.1 hd-rum-transcode.1
+man: share/man/man1/uv.1 share/man/man1/hd-rum-transcode.1
 
 release:
 	cvs tag release-`cat VERSION | sed "s/\./-/g"`

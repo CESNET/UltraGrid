@@ -54,6 +54,8 @@ test-driver
 src/dir-stamp
 test/run_tests
 unittest/run_tests
+uv.1
+hd-rum-transcode.1
 .cache
 .clang-format
 .clang-tidy
