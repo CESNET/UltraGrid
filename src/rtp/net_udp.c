@@ -1286,7 +1286,7 @@ int udp_send(socket_udp * s, char *buffer, int buflen)
                       s->sock_len);
 }
 
-int udp_sendto(socket_udp * s, char *buffer, int buflen, struct sockaddr *dst_addr, socklen_t addrlen)
+int udp_sendto(socket_udp * s, char *buffer, int buflen, const struct sockaddr *dst_addr, socklen_t addrlen)
 {
         return sendto(s->local->tx_fd, buffer, buflen, 0, dst_addr, addrlen);
 }

@@ -81,7 +81,7 @@ int         udp_recvfrom_timeout(socket_udp *s, char *buffer, int buflen,
                 struct sockaddr *src_addr, socklen_t *addrlen);
 int         udp_recvfrom(socket_udp *s, char *buffer, int buflen, struct sockaddr *src_addr, socklen_t *addrlen);
 int         udp_send(socket_udp *s, char *buffer, int buflen);
-int         udp_sendto(socket_udp *s, char *buffer, int buflen, struct sockaddr *dst_addr, socklen_t addrlen);
+int         udp_sendto(socket_udp *s, char *buffer, int buflen, const struct sockaddr *dst_addr, socklen_t addrlen);
 
 void        udp_async_start(socket_udp *s, int nr_packets, int mtu);
 void        udp_async_wait(socket_udp *s);
