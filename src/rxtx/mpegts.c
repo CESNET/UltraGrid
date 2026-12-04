@@ -92,7 +92,8 @@ struct rxtx_mpegts {
 
         // audio paramsters
         audio_codec_t ac;
-        double af_duration;
+        int           a_channels;
+        double        af_duration;
 
         // video parameters
         codec_t vc;
@@ -290,13 +291,30 @@ init_libmpegts(struct rxtx_mpegts *s)
         }
 
         if (s->use_audio) {
-                rc = s->ac == AC_OPUS
-                         ? ts_setup_opus_stream(s->writer, AUDIO_PID,
-                                                LIBMPEGTS_CHANNEL_CONFIG_MONO)
-                         : ts_setup_mpeg2_aac_stream(
-                               s->writer, AUDIO_PID,
-                               LIBMPEGTS_MPEG2_AAC_LC_PROFILE, // FF default
-                               LIBMPEGTS_MPEG2_AAC_1_CHANNEL);
+                assert(s->a_channels > 0);
+                assert(s->a_channels <= 2);
+                switch (s->ac) {
+                case AC_OPUS: {
+                        int ch_map = s->a_channels == 1
+                                         ? LIBMPEGTS_CHANNEL_CONFIG_MONO
+                                         : LIBMPEGTS_CHANNEL_CONFIG_STEREO;
+                        rc = ts_setup_opus_stream(s->writer, AUDIO_PID, ch_map);
+                        break;
+                }
+                case AC_AAC: {
+                        int ch_map = s->a_channels == 1
+                                         ? LIBMPEGTS_MPEG2_AAC_1_CHANNEL
+                                         : LIBMPEGTS_MPEG2_AAC_2_CHANNEL;
+                        const int profile =
+                            LIBMPEGTS_MPEG2_AAC_LC_PROFILE; // FF default
+                        rc = ts_setup_mpeg2_aac_stream(s->writer, AUDIO_PID,
+                                                       profile, ch_map);
+                        break;
+                }
+                default:
+                        bug_msg(LOG_LEVEL_ERROR, "Invalid AC %d! ", s->ac);
+                        abort();
+                }
                 if (rc != 0) {
                         return false;
                 }
@@ -526,12 +544,15 @@ write_adts_header(uint8_t *header, size_t raw_frame_size, unsigned sample_rate,
 }
 
 static uint8_t *
-add_adts_header(const uint8_t *data, int *len)
+add_adts_header(const uint8_t *data, int ch_count, int *len)
 {
+        assert(ch_count >= 1);
+        assert(ch_count <= 6 || ch_count == 8);
+
         size_t   new_sz = *len + ADTS_HDR_SZ_MAX;
         uint8_t *ret    = malloc(new_sz);
         int hdr_len = write_adts_header((unsigned char *) ret, *len, kHz48,
-                                        LIBMPEGTS_MPEG2_AAC_1_CHANNEL,
+                                        ch_count,
                                         LIBMPEGTS_MPEG2_AAC_LC_PROFILE);
         memcpy(ret + hdr_len, data, *len);
         *len += hdr_len;
@@ -549,6 +570,7 @@ send_audio_frame_impl(struct rxtx_mpegts *s, const struct audio_frame2 *f)
         }
 
         const uint8_t *ad = (const uint8_t *) audio_frame2_get_data(f, 0);
+        int ch_count = audio_frame2_get_channel_count(f);
 
         ts_frame_t ts_frame = { 0 };
         ts_frame.pid        = AUDIO_PID;
@@ -560,7 +582,7 @@ send_audio_frame_impl(struct rxtx_mpegts *s, const struct audio_frame2 *f)
         // ts_frame.ref_pic_idc   = nal_ref_idc;
 
         if (audio_frame2_get_codec(f) == AC_AAC) { // we need to add ADTS hdr
-                ts_frame.data = add_adts_header(ad, &ts_frame.size);
+                ts_frame.data = add_adts_header(ad, ch_count, &ts_frame.size);
         }
         // fwrite(ts_frame.data, ts_frame.size, 1, s->dump_f);
         // fclose(s->dump_f); abort();
@@ -601,6 +623,7 @@ send_audio_frame(void *state, const struct audio_frame2 *f)
 {
         struct rxtx_mpegts *s = state;
         double duration = audio_frame2_get_duration(f);
+        assert(duration > 0.0);
         CHK_PTHR(pthread_mutex_lock(&s->lock));
         {
                 if (s->af_duration != 0 && fabs(s->af_duration - duration) > .001) {
@@ -622,8 +645,24 @@ send_audio_frame(void *state, const struct audio_frame2 *f)
                             get_audio_codec_name(ac));
                         goto unlock;
                 }
+                int ch_count = audio_frame2_get_channel_count(f);
+                if (s->a_channels != 0 && s->a_channels != ch_count) {
+                        MSG(ERROR,
+                            "audio channel count changed (%d->%d), reconf not "
+                            "implemented!\n",
+                            s->a_channels, ch_count);
+                        goto unlock;
+                }
+                if (ch_count > 2) {
+                        MSG(ERROR,
+                            "Only 1 or 2 audio channels are currently "
+                            "supported, have %d!\n",
+                            ch_count);
+                        goto unlock;
+                }
                 s->af_duration = duration;
                 s->ac          = ac;
+                s->a_channels  = ch_count;
 
                 if (!s->use_video) {
                         send_audio_frame_impl(s, f);
