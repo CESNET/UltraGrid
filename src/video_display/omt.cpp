@@ -53,6 +53,7 @@
 #include "audio/utils.h"
 #include "utils/misc.h"
 #include "utils/thread.h"
+#include "utils/string_view_utils.hpp"
 
 namespace{
 using frame_uniq = std::unique_ptr<video_frame, deleter_from_fcn<vf_free>>;
@@ -149,17 +150,41 @@ void init_send(state_vdisp_omt *s){
 void show_help(){
         color_printf("Open Media Transport\n");
         color_printf("Usage\n");
-        color_printf(TERM_BOLD TERM_FG_RED "\t-d omt\n" TERM_RESET);
+        color_printf(TERM_BOLD TERM_FG_RED "\t-d omt" TERM_FG_RESET "[:quality=<qual>][:name=<name>]\n" TERM_RESET);
         color_printf("\n");
 }
 
 void *display_omt_init(module */*parent*/, const char *fmt, unsigned int /*flags*/){
         auto s = std::make_unique<state_vdisp_omt>();
 
+        std::string_view cfg = fmt ? fmt : "";
+
         using namespace std::string_view_literals;
-        if(fmt == "help"sv){
+        if(cfg == "help"sv){
                 show_help();
                 return INIT_NOERR;
+        }
+
+        while(!cfg.empty()){
+                auto tok = tokenize(cfg, ':', '"');
+
+                auto key = tokenize(tok, '=');
+                auto val = tokenize(tok, '=');
+
+                if(key == "quality"){
+                        if(val == "low"){
+                                s->quality = OMTQuality_Low;
+                        } else if(val == "medium"){
+                                s->quality = OMTQuality_Medium;
+                        } else if(val == "high"){
+                                s->quality = OMTQuality_High;
+                        } else{
+                                log_msg(LOG_LEVEL_FATAL, MOD_NAME "Invalid quality \"%s\"\n", std::string(val).c_str());
+                                return nullptr;
+                        }
+                } else if(key == "name"){
+                        s->sender_name = val;
+                }
         }
 
         ug_register_omt_log_callback();
