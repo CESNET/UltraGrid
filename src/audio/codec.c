@@ -81,6 +81,7 @@ struct audio_codec_state {
         struct audio_desc                 desc;
         audio_codec_direction_t           direction;
         int                               bitrate;
+        bool                              interleaved;
 };
 
 static void
@@ -92,6 +93,31 @@ get_codec_desc(struct audio_codec_state *st, size_t buflen,
                 return;
         }
         st->funcs->get_codec_info(st->state[0], buflen, buf);
+}
+
+/**
+ * sets encoding of multiple channels to one compressed stream
+ *
+ * UltraGrid RTP sends the audio channels independently so historically
+ * audio compression was performed solely on a single channel (for multiple
+ * channels multiple instances are used). This option allows to encode
+ * multiple channels at once (if audio_compress_info.compress_interleaved
+ * is implemented, eg. for MPEG TS).
+ *
+ * If called, frames returned from audio_codec_compress() will have the
+ * reported channel count same as source but only first channel of struct
+ * audio_frame2 will contain the compressed data (for all channels).
+ */
+bool
+audio_codec_set_interleaved(struct audio_codec_state *s)
+{
+        if (s->funcs->compress_interleaved) {
+                s->interleaved = true;
+                return true;
+        }
+        MSG(ERROR, "Current audio codec implementation doesn't support "
+                   "interleaved encode!\n");
+        return false;
 }
 
 struct audio_codec_list
@@ -253,6 +279,10 @@ struct audio_frame2 *
 audio_codec_compress(struct audio_codec_state  *s,
                      const struct audio_frame2 *frame)
 {
+        if (s->interleaved) {
+                return s->funcs->compress_interleaved(s->state[0], frame);
+        }
+
         if (frame != nullptr) {
                 int ch_count = audio_frame2_get_channel_count(frame);
                 if (s->state_count < ch_count) {

@@ -40,7 +40,9 @@
 
 #include "audio/types.h"
 
-#define AUDIO_COMPRESS_ABI_VERSION 4
+enum {
+        AUDIO_COMPRESS_ABI_VERSION = 5,
+};
 
 #ifdef __cplusplus
 #include <cstddef>        // for size_t
@@ -63,6 +65,8 @@ struct audio_compress_info {
         const audio_codec_t *supported_codecs;
         void *(*init)(audio_codec_t, audio_codec_direction_t, bool, int bitrate);
         audio_channel *(*compress)(void *, audio_channel *);
+        // optional
+        struct audio_frame2 *(*compress_interleaved)(void *, const struct audio_frame2 *);
         audio_channel *(*decompress)(void *, audio_channel *);
         const int *(*get_samplerates)(void *);
         /// returns additional text data to be printed in help
@@ -93,6 +97,8 @@ struct audio_frame2      *audio_codec_decompress(struct audio_codec_state *,
                                                  struct audio_frame2 *);
 const int *audio_codec_get_supported_samplerates(struct audio_codec_state *);
 void       audio_codec_done(struct audio_codec_state *);
+
+bool audio_codec_set_interleaved(struct audio_codec_state *);
 
 struct audio_codec_list {
         char item[50][50];

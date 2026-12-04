@@ -870,13 +870,13 @@ libavcodec_get_codec_desc(void *state, size_t buflen, char *buffer)
 }
 
 static const struct audio_compress_info libavcodec_audio_codec = {
-        supported_codecs,
-        libavcodec_init,
-        libavcodec_compress,
-        libavcodec_decompress,
-        libavcodec_get_sample_rates,
-        libavcodec_get_codec_desc,
-        libavcodec_done
+        .supported_codecs = supported_codecs,
+        .init             = libavcodec_init,
+        .compress         = libavcodec_compress,
+        .decompress       = libavcodec_decompress,
+        .get_samplerates  = libavcodec_get_sample_rates,
+        .get_codec_info   = libavcodec_get_codec_desc,
+        .done             = libavcodec_done,
 };
 
 REGISTER_MODULE(libavcodec,  &libavcodec_audio_codec, LIBRARY_CLASS_AUDIO_COMPRESS, AUDIO_COMPRESS_ABI_VERSION);
