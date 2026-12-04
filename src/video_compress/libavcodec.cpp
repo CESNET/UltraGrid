@@ -288,6 +288,7 @@ struct state_video_compress_libav {
         struct setparam_param params;
         string              req_encoder;
         int                 requested_gop = DEFAULT_GOP_SIZE;
+        int                 requested_max_b_frames = 0;
 
         map<string, string> req_lavc_opts; ///< user-supplied options from command-line
 
@@ -424,6 +425,8 @@ void usage(bool full) {
         col() << "\t" << SBOLD("<lavc_opt>") << " arbitrary option to be passed directly to libavcodec (eg. preset=veryfast), eventual colons must be backslash-escaped (eg. for x264opts)\n";
         col() << "\t" << SBOLD("safe") << " use opts for (HW) decode compatibility - 420, no intra refresh and interlacing\n";
         if (full) {
+                color_printf("\t" TBOLD("b_frames=<count>")
+                             " maximal number of b-frames (default 0)\n");
                 col() << "\t" << SBOLD("header_inserter[=no]")
                       << " repeat H.264/HEVC VPS/SPS/PPS hdrs (fixes problems "
                          "when not "
@@ -637,6 +640,8 @@ parse_fmt(struct state_video_compress_libav *s, char *fmt) noexcept(false)
                 } else if(strncasecmp("gop=", item, strlen("gop=")) == 0) {
                         char *gop = item + strlen("gop=");
                         s->requested_gop = atoi(gop);
+                } else if  (IS_KEY_PREFIX(item, "b_frames")) {
+                        s->requested_max_b_frames = atoi(val);
                 } else if (strstr(item, "header_inserter") == item) {
                         s->params.header_inserter_req =
                             strstr(item, "no") == nullptr ? 1 : 0;
@@ -995,7 +1000,7 @@ bool set_codec_ctx_params(struct state_video_compress_libav *s, AVPixelFormat pi
                                                  get_framerate_n(desc.fps) };
         s->codec_ctx->framerate = av_inv_q(s->codec_ctx->time_base);
         s->codec_ctx->gop_size = s->requested_gop;
-        s->codec_ctx->max_b_frames = 0;
+        s->codec_ctx->max_b_frames = s->requested_max_b_frames;
 
         s->codec_ctx->pix_fmt = pix_fmt;
         s->codec_ctx->bits_per_raw_sample = min<int>(get_bits_per_component(ug_codec), av_pix_fmt_desc_get(pix_fmt)->comp[0].depth);
