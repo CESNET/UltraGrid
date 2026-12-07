@@ -38,6 +38,7 @@
 #ifndef SDP_PARSER_HPP_cccb52235120
 #define SDP_PARSER_HPP_cccb52235120
 
+#include <cassert>
 #include <string_view>
 #include <vector>
 #include <cstdint>
@@ -110,13 +111,20 @@ struct Rtp_pkt_view{
         uint16_t seq;
         uint32_t timestamp;
         uint32_t ssrc;
-        //uint32_t *csrcs;
         size_t csrc_count;
+        void *csrc_base;
         void *data;
         size_t data_len;
 
         static Rtp_pkt_view from_buffer(void *buf, size_t size);
         bool isValid() const { return valid; }
+
+        uint32_t get_csrc(size_t idx) const{
+                assert(idx < csrc_count);
+                auto charbuf = static_cast<unsigned char*>(csrc_base) + idx * 4;
+                uint32_t csrc = charbuf[0] << 24 | charbuf[1] << 16 | charbuf[2] << 8 | charbuf[3];
+                return csrc;
+        }
         
         bool valid = false;
 };
