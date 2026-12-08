@@ -39,6 +39,7 @@
 #include <cassert>
 #include <memory>
 #include <thread>
+#include <span>
 
 #include "debug.h"
 #include "omt_common.hpp"
@@ -96,6 +97,19 @@ struct state_omt_cap{
         int port = 6400;
 };
 
+std::span<char *> discover_sources(){
+        int discovered_count = 0;
+
+        /* The discovery only starts after the first call to omt_discovery_getaddresses()
+         * which doesn't return any sources. So we have to call it twice
+         */
+        omt_discovery_getaddresses(&discovered_count);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        auto discovered_sources = omt_discovery_getaddresses(&discovered_count);
+
+        return {discovered_sources, static_cast<size_t>(discovered_count)};
+}
+
 void capture_omt_probe(device_info **available_cards, int *count, void(** deleter)(void *)){
         *deleter = free;
         *available_cards = nullptr;
@@ -107,6 +121,16 @@ void show_help(){
         color_printf("Usage\n");
         color_printf(TERM_BOLD TERM_FG_RED "\t-t omt" TERM_FG_RESET "[:addr=<addr>][:port=<port>]\n" TERM_RESET);
         color_printf("\n");
+        color_printf("Available sources:\n");
+
+        auto sources = discover_sources();
+        if(sources.empty()){
+                color_printf("\tNo sources found\n");
+                return;
+        }
+        for(const auto& source : sources){
+                color_printf("\t%s\n", source);
+        }
 }
 
 int parse_cfg(state_omt_cap& s, std::string_view cfg){
