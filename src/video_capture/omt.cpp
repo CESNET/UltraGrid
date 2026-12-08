@@ -113,8 +113,14 @@ std::span<char *> discover_sources(){
 
 void capture_omt_probe(device_info **available_cards, int *count, void(** deleter)(void *)){
         *deleter = free;
-        *available_cards = nullptr;
-        *count = 0;
+        auto sources = discover_sources();
+        *count = sources.size();
+        *available_cards = static_cast<device_info *>(calloc(sources.size(), sizeof(device_info)));
+
+        for(size_t i = 0; i < sources.size(); i++){
+                snprintf(available_cards[i]->name, sizeof(available_cards[i]->name), "%s", sources[i]);
+                snprintf(available_cards[i]->dev, sizeof(available_cards[i]->name), ":name=%s", sources[i]);
+        }
 }
 
 void show_help(){
