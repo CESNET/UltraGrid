@@ -248,12 +248,12 @@ void omt_cap_audio_worker(state_omt_cap *s){
 
 int capture_omt_init(const vidcap_params *params, void **state){
         auto s = std::make_unique<state_omt_cap>();
-
-        ug_register_omt_log_callback();
-
         if(auto parse_ret = parse_cfg(*s, vidcap_params_get_fmt(params)); parse_ret != VIDCAP_INIT_OK){
                 return parse_ret;
         }
+
+        ug_register_omt_log_callback();
+
 
         std::string addr = "omt://" + s->sender_addr + ":" + std::to_string(s->port);
 
