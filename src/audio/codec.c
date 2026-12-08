@@ -432,7 +432,7 @@ get_audio_codec(const char *codec)
 {
         for (unsigned i = 0; i < countof(audio_codec_info); ++i) {
                 const struct ac_info *ai = &audio_codec_info[i];
-                if (ai->name != nullptr && !strcmp(ai->name, codec)) {
+                if (ai->name != nullptr && !strcasecmp(ai->name, codec)) {
                         return i;
                 }
         }
