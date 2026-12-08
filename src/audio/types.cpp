@@ -163,6 +163,27 @@ void audio_frame2::append(int channel, const char *data, size_t length)
         channels[channel].len += length;
 }
 
+void
+audio_frame2::append_bps_change(int channel, const char *data, size_t src_length,
+                                size_t src_bps)
+{
+        size_t dst_length = src_length / src_bps * get_bps();
+        // allocate twice as much as we need to avoid frequent reallocations
+        // when append is called repeatedly
+        reserve(channel, 2 * (channels[channel].len + dst_length));
+
+        char *ptr = get_data(channel) + channels[channel].len;
+        ::change_bps(ptr, get_bps(), data, src_bps, src_length);
+
+        channels[channel].len += dst_length;
+}
+
+void
+audio_frame2::drop_front(int channel,  size_t length) {
+        channels[channel].len -= length;
+        memmove(channels[channel].data.get(),
+                channels[channel].data.get() + length, channels[channel].len);
+}
 
 /**
  * @brief replaces portion of data of specified channel. If the size of the channel is not sufficient,
@@ -476,9 +497,21 @@ audio_frame2_append_channel(struct audio_frame2 *dst, int ch, const char *data,
 }
 
 void
+audio_frame2_append_channel_changing_bps(struct audio_frame2 *dst, int ch,
+                                         const char *data, size_t data_len,
+                                         int src_bpp)
+{
+        dst->append_bps_change(ch, data, data_len, src_bpp);
+}
+
+void
 audio_frame2_change_bps(struct audio_frame2 *frame, int new_bps)
 {
         frame->change_bps(new_bps);
+}
+
+void audio_frame2_drop_front(struct audio_frame2 *dst, int ch, size_t data_len) {
+        dst->drop_front(ch, data_len);
 }
 
 struct audio_frame2 *

@@ -57,6 +57,7 @@
 #include "audio/codec.h"
 #include "audio/types.h"               // for audio_channel, audio_desc, AC_...
 #include "audio/utils.h"
+#include "compat/c23.h"                // IWYU pragma: keep
 #include "debug.h"                     // for log_msg, LOG_LEVEL_ERROR, MSG
 #include "host.h"                      // for get_commandline_param, ADD_TO_...
 #include "lib_common.h"
@@ -112,8 +113,7 @@ struct libavcodec_codec_state {
 
         struct audio_desc   saved_desc;
 
-        audio_channel       tmp;
-        _Alignas(16) char   tmp_data[TMP_DATA_LEN]; ///< tmp.data, but non-const qualified
+        struct audio_frame2 *enc_in_frame;
         audio_channel       output_channel;
         _Alignas(16) char   output_channel_data[TMP_DATA_LEN]; ///< output_channel.data, but non-const qualified
 
@@ -293,11 +293,11 @@ static void *libavcodec_init(audio_codec_t audio_codec, audio_codec_direction_t 
         s->av_frame = av_frame_alloc();
         s->pkt = av_packet_alloc();
 
-        s->tmp.data = s->tmp_data;
         s->output_channel.data = s->output_channel_data;
 
         if(direction == AUDIO_CODER) {
                 s->output_channel.codec = audio_codec;
+                s->enc_in_frame = audio_frame2_alloc(1, AC_PCM, 0, 0);
         } else {
                 s->output_channel.codec = AC_PCM;
         }
@@ -470,10 +470,11 @@ static bool reinitialize_encoder(struct libavcodec_codec_state *s, struct audio_
                 return false;
         }
 
-        s->tmp.data_len = 0;
         s->output_channel.sample_rate = desc.sample_rate;
         s->output_channel.bps = av_get_bytes_per_sample(s->codec_ctx->sample_fmt);
         s->saved_desc = desc;
+        s->enc_in_frame = audio_frame2_alloc(desc.ch_count, AC_PCM, desc.bps,
+                                             s->output_channel.sample_rate);
 
         s->context_initialized = true;
 
@@ -526,44 +527,16 @@ process_input(struct libavcodec_codec_state *s, const audio_channel *channel)
                 }
         }
 
-        if (s->output_channel.bps == channel->bps &&
-            s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_FLT &&
-            s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_FLTP) {
-                memcpy(s->tmp_data + s->tmp.data_len, channel->data,
-                       channel->data_len);
-                s->tmp.data_len += channel->data_len;
-                return true;
-        }
-        if (s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_FLT &&
-            s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_FLTP) {
-                change_bps(s->tmp_data + s->tmp.data_len, s->output_channel.bps,
-                           channel->data, s->saved_desc.bps, channel->data_len);
-                s->tmp.data_len += channel->data_len / s->saved_desc.bps *
-                                   s->output_channel.bps;
-                return true;
-        }
+        // codec accepts the format either directly or is float and in s4
         if (s->output_channel.bps == channel->bps) {
-                if (s->tmp.data_len + channel->data_len > TMP_DATA_LEN) {
-                        MSG(ERROR, "Auxiliary buffer overflow!\n");
-                } else {
-                        int2float(s->tmp_data + s->tmp.data_len, channel->data,
-                                  channel->data_len);
-                        s->tmp.data_len += channel->data_len;
-                }
-        } else {
-                int data_len = channel->data_len / channel->bps * 4;
-                resize_tmp_buffer(&s->tmp_buffer, &s->tmp_buffer_size,
-                                  data_len);
-                change_bps((char *) s->tmp_buffer, 4, channel->data,
-                           channel->bps, channel->data_len);
-                if (s->tmp.data_len + data_len > TMP_DATA_LEN) {
-                        MSG(ERROR, "Auxiliary buffer overflow!\n");
-                } else {
-                        int2float(s->tmp_data + s->tmp.data_len,
-                                  (char *) s->tmp_buffer, data_len);
-                        s->tmp.data_len += data_len;
-                }
+                audio_frame2_append_channel(s->enc_in_frame, 0, channel->data,
+                                            channel->data_len);
+                return true;
         }
+        // bps change needed (if codec uses float so to 4)
+        audio_frame2_append_channel_changing_bps(
+            s->enc_in_frame, 0, channel->data, channel->data_len,
+            channel->bps);
         return true;
 }
 
@@ -614,7 +587,7 @@ static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
         assert(s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_DBL && // not supported yet
                         s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_DBLP);
 
-        const int cached_bytes = s->tmp.data_len;
+        const int cached_bytes = audio_frame2_get_data_len(s->enc_in_frame, 0);
         if (!process_input(s, channel)) {
                 return NULL;
         }
@@ -629,11 +602,18 @@ static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
         s->output_channel.duration = 0.0;
         s->output_channel.timestamp = -1;
         int chunk_size = s->codec_ctx->frame_size * bps;
-        while(offset + chunk_size <= s->tmp.data_len) {
+        int data_len = audio_frame2_get_data_len(s->enc_in_frame, 0);
+        char *data = audio_frame2_get_data(s->enc_in_frame, 0);
+        bool  is_float = s->codec_ctx->sample_fmt == AV_SAMPLE_FMT_FLT ||
+                         s->codec_ctx->sample_fmt == AV_SAMPLE_FMT_FLTP;
+        while (offset + chunk_size <= data_len) {
                 if (bps == 1) {
-                        signed2unsigned((char *) s->av_frame->data[0], s->tmp.data + offset, chunk_size);
+                        signed2unsigned((char *) s->av_frame->data[0], data + offset, chunk_size);
+                } else if (is_float) {
+                        int2float((char *) s->av_frame->data[0], data + offset,
+                                  chunk_size);
                 } else {
-                        memcpy(s->av_frame->data[0], s->tmp.data + offset, chunk_size);
+                        memcpy(s->av_frame->data[0], data + offset, chunk_size);
                 }
                 MSG(DEBUG2, "Sending PTS %" PRId64 "\n", s->av_frame->pts);
 		int ret = avcodec_send_frame(s->codec_ctx, s->av_frame);
@@ -663,8 +643,8 @@ static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
                         break;
         }
 
-        s->tmp.data_len -= offset;
-        memmove(s->tmp_data, s->tmp.data + offset, s->tmp.data_len);
+        // release the samples that have just been consumed
+        audio_frame2_drop_front(s->enc_in_frame, 0, offset);
 
         ///fprintf(stderr, "%d %d\n", i++% 2, s->output_channel.data_len);
         if(s->output_channel.data_len) {
@@ -775,6 +755,8 @@ static void cleanup_common(struct libavcodec_codec_state *s)
         }
 
         avcodec_free_context(&s->codec_ctx);
+        audio_frame2_delete(s->enc_in_frame);
+        s->enc_in_frame = nullptr;
 
         s->context_initialized = false;
 }

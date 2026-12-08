@@ -157,6 +157,9 @@ public:
         void init(int nr_channels, audio_codec_t codec, int bps, int sample_rate);
         void append(audio_frame2 const &frame);
         void append(int channel, const char *data, size_t length);
+        void append_bps_change(int channel, const char *data, size_t length,
+                               size_t src_bps);
+        void drop_front(int channel, size_t length);
         void append(audio_frame const &frame);
         void replace(int channel, size_t offset, const char *data, size_t length);
         void reserve(size_t bytes);
@@ -235,7 +238,11 @@ void audio_frame2_append(struct audio_frame2       *dst,
                          const struct audio_frame2 *src);
 void audio_frame2_append_channel(struct audio_frame2 *dst, int ch,
                                  const char *data, size_t data_len);
+void audio_frame2_append_channel_changing_bps(struct audio_frame2 *dst, int ch,
+                                              const char *data, size_t data_len,
+                                              int src_bpp);
 void audio_frame2_change_bps(struct audio_frame2 *frame, int new_bps);
+void audio_frame2_drop_front(struct audio_frame2 *frame, int ch, size_t data_len);
 struct audio_frame2 *audio_frame2_copy(const struct audio_frame2 *frame);
 int                  audio_frame2_get_bps(const struct audio_frame2 *frame);
 audio_codec_t        audio_frame2_get_codec(const struct audio_frame2 *frame);
