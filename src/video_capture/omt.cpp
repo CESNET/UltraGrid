@@ -93,6 +93,7 @@ struct state_omt_cap{
         std::atomic<bool> should_exit = false;
         std::thread audio_recv_thread;
 
+        std::string sender_name;
         std::string sender_addr = "localhost";
         int port = 6400;
 };
@@ -119,7 +120,7 @@ void capture_omt_probe(device_info **available_cards, int *count, void(** delete
 void show_help(){
         color_printf("Open Media Transport\n");
         color_printf("Usage\n");
-        color_printf(TERM_BOLD TERM_FG_RED "\t-t omt" TERM_FG_RESET "[:addr=<addr>][:port=<port>]\n" TERM_RESET);
+        color_printf(TERM_BOLD TERM_FG_RED "\t-t omt" TERM_FG_RESET "[:name=<source name>][:addr=<addr>][:port=<port>]\n" TERM_RESET);
         color_printf("\n");
         color_printf("Available sources:\n");
 
@@ -139,14 +140,17 @@ int parse_cfg(state_omt_cap& s, std::string_view cfg){
                 const auto key = tokenize(tok, '=', '"');
                 const auto val = tokenize(tok, '=', '"');
 
-                if(key == "addr"){
+                using namespace std::string_view_literals;
+                if(key == "addr"sv){
                         s.sender_addr = val;
-                } else if(key == "port"){
+                } else if(key == "port"sv){
                         if(!parse_num(val, s.port)){
                                 log_msg(LOG_LEVEL_FATAL, "Failed to parse port: %s\n", std::string(val).c_str());
                                 return VIDCAP_INIT_FAIL;
                         }
-                } else if(key == "help"){
+                } else if(key == "name"sv){
+                        s.sender_name = val;
+                } else if(key == "help"sv){
                         show_help();
                         return VIDCAP_INIT_NOERR;
                 } else{
@@ -247,7 +251,8 @@ int capture_omt_init(const vidcap_params *params, void **state){
 
         std::string addr = "omt://" + s->sender_addr + ":" + std::to_string(s->port);
 
-        s->omt_h.reset(omt_receive_create(addr.c_str(), static_cast<OMTFrameType>(OMTFrameType_Audio | OMTFrameType_Video),
+        const char *target = s->sender_name.empty() ? addr.c_str() : s->sender_name.c_str();
+        s->omt_h.reset(omt_receive_create(target, static_cast<OMTFrameType>(OMTFrameType_Audio | OMTFrameType_Video),
                 OMTPreferredVideoFormat_UYVY, OMTReceiveFlags_None));
 
         s->audio_recv_thread = std::thread(omt_cap_audio_worker, s.get());
