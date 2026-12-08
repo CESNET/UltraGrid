@@ -81,7 +81,7 @@ struct libavcodec_codec_state;
 
 static void *libavcodec_init(audio_codec_t audio_codec, audio_codec_direction_t direction,
                 bool silent, int bitrate);
-static audio_channel *libavcodec_compress(void *, audio_channel *);
+static audio_channel *libavcodec_compress_single_channel(void *, audio_channel *);
 static audio_channel *libavcodec_decompress(void *, audio_channel *);
 static void libavcodec_done(void *);
 static void cleanup_common(struct libavcodec_codec_state *s);
@@ -297,7 +297,6 @@ static void *libavcodec_init(audio_codec_t audio_codec, audio_codec_direction_t 
 
         if(direction == AUDIO_CODER) {
                 s->output_channel.codec = audio_codec;
-                s->enc_in_frame = audio_frame2_alloc(1, AC_PCM, 0, 0);
         } else {
                 s->output_channel.codec = AC_PCM;
         }
@@ -400,11 +399,11 @@ static bool reinitialize_encoder(struct libavcodec_codec_state *s, struct audio_
                 return false;
         }
 
-        AVCODECCTX_CHANNELS(s->codec_ctx) = 1;
+        AVCODECCTX_CHANNELS(s->codec_ctx) = desc.ch_count;
 #if FF_API_NEW_CHANNEL_LAYOUT
-        s->codec_ctx->ch_layout = (struct AVChannelLayout) AV_CHANNEL_LAYOUT_MONO;
+        av_channel_layout_default(&s->codec_ctx->ch_layout, desc.ch_count);
 #else
-        s->codec_ctx->channel_layout = AV_CH_LAYOUT_MONO;
+        s->codec_ctx->channel_layout = av_get_default_channel_layout(desc.ch_count);
 #endif
 
         if (strcmp(s->codec->name, "libopus") == 0) {
@@ -454,9 +453,9 @@ static bool reinitialize_encoder(struct libavcodec_codec_state *s, struct audio_
         s->av_frame->nb_samples     = s->codec_ctx->frame_size;
         s->av_frame->format         = s->codec_ctx->sample_fmt;
 #if FF_API_NEW_CHANNEL_LAYOUT
-        s->av_frame->ch_layout = (struct AVChannelLayout) AV_CHANNEL_LAYOUT_MONO;
+        av_channel_layout_default(&s->av_frame->ch_layout, desc.ch_count);
 #else
-        s->av_frame->channel_layout = AV_CH_LAYOUT_MONO;
+        s->av_frame->channel_layout = av_get_default_channel_layout(desc.ch_count);
 #endif
         s->av_frame->sample_rate    = s->codec_ctx->sample_rate;
         MSG(VERBOSE,
@@ -473,8 +472,9 @@ static bool reinitialize_encoder(struct libavcodec_codec_state *s, struct audio_
         s->output_channel.sample_rate = desc.sample_rate;
         s->output_channel.bps = av_get_bytes_per_sample(s->codec_ctx->sample_fmt);
         s->saved_desc = desc;
-        s->enc_in_frame = audio_frame2_alloc(desc.ch_count, AC_PCM, desc.bps,
-                                             s->output_channel.sample_rate);
+        s->enc_in_frame =
+            audio_frame2_alloc(desc.ch_count, AC_PCM, s->output_channel.bps,
+                               s->output_channel.sample_rate);
 
         s->context_initialized = true;
 
@@ -512,32 +512,41 @@ static bool reinitialize_decoder(struct libavcodec_codec_state *s, struct audio_
 }
 
 static bool
-process_input(struct libavcodec_codec_state *s, const audio_channel *channel)
+check_reconfigure(struct libavcodec_codec_state *s, int ch_count, const audio_channel *channel)
 {
         if (channel == NULL) {
                 return true;
         }
 
-        if (!audio_desc_eq(s->saved_desc,
-                           audio_desc_from_audio_channel(channel))) {
-                if (!reinitialize_encoder(
-                        s, audio_desc_from_audio_channel(channel))) {
+        struct audio_desc new_desc = audio_desc_from_audio_channel(channel);
+        new_desc.ch_count = ch_count;
+
+        if (!audio_desc_eq(s->saved_desc, new_desc)) {
+                if (!reinitialize_encoder(s, new_desc)) {
                         MSG(ERROR, "Unable to reinitialize audio compress!\n");
                         return false;
                 }
         }
-
-        // codec accepts the format either directly or is float and in s4
-        if (s->output_channel.bps == channel->bps) {
-                audio_frame2_append_channel(s->enc_in_frame, 0, channel->data,
-                                            channel->data_len);
-                return true;
-        }
-        // bps change needed (if codec uses float so to 4)
-        audio_frame2_append_channel_changing_bps(
-            s->enc_in_frame, 0, channel->data, channel->data_len,
-            channel->bps);
         return true;
+}
+
+static void
+process_input(struct libavcodec_codec_state *s, int ch_count, const audio_channel *channel)
+{
+        for (int i = 0; i < ch_count; ++i) {
+                // codec either accepts the format directly or in casee of float
+                // int32_t is stored and converted later
+                if (s->output_channel.bps == channel->bps) {
+                        audio_frame2_append_channel(s->enc_in_frame, i,
+                                                    channel[i].data,
+                                                    channel[i].data_len);
+                } else {
+                        // bps change needed (if codec uses float so to 4)
+                        audio_frame2_append_channel_changing_bps(
+                            s->enc_in_frame, i, channel[i].data,
+                            channel[i].data_len, channel[i].bps);
+                }
+        }
 }
 
 /// @returns timestamp of the channel minus already buffered frames (in s->tmp)
@@ -579,7 +588,48 @@ write_out_data(struct libavcodec_codec_state *s)
             s->codec_ctx->frame_size / (double) s->output_channel.sample_rate;
 }
 
-static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
+static void
+copy_to_planar_avframe(struct libavcodec_codec_state *s, int chunk_size, int offset)
+{
+        int  ch_count = audio_frame2_get_channel_count(s->enc_in_frame);
+        int  bps      = s->output_channel.bps;
+        bool is_float = av_get_planar_sample_fmt(s->codec_ctx->sample_fmt) ==
+                        AV_SAMPLE_FMT_FLTP;
+        for (int i = 0; i < ch_count; ++i) {
+                char *data = audio_frame2_get_data(s->enc_in_frame, i) + offset;
+                if (bps == 1) {
+                        signed2unsigned((char *) s->av_frame->data[i], data,
+                                        chunk_size);
+                } else if (is_float) {
+                        int2float((char *) s->av_frame->data[i], data,
+                                  chunk_size);
+                } else {
+                        memcpy(s->av_frame->data[i], data, chunk_size);
+                }
+        }
+}
+
+static void
+copy_to_interleaved_avframe(struct libavcodec_codec_state *s, int chunk_size, int offset)
+{
+        int  ch_count = audio_frame2_get_channel_count(s->enc_in_frame);
+        int  bps      = s->output_channel.bps;
+        bool is_float = av_get_planar_sample_fmt(s->codec_ctx->sample_fmt) ==
+                        AV_SAMPLE_FMT_FLTP;
+        char *out_data = (char *) s->av_frame->data[0];
+        for (int i = 0; i < ch_count; ++i) {
+                char *in_data = audio_frame2_get_data(s->enc_in_frame, i) + offset;
+                mux_channel(out_data, in_data, bps, chunk_size, ch_count, i, 1.0);
+        }
+        if (bps == 1) {
+                signed2unsigned(out_data, out_data, chunk_size * ch_count);
+        } else if (is_float) {
+                int2float(out_data, out_data, chunk_size * ch_count);
+        }
+}
+
+static audio_channel *
+libavcodec_compress_int(void *state, int nr_channels, audio_channel *channel)
 {
         struct libavcodec_codec_state *s = (struct libavcodec_codec_state *) state;
         assert(s->magic == MAGIC);
@@ -587,11 +637,12 @@ static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
         assert(s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_DBL && // not supported yet
                         s->codec_ctx->sample_fmt != AV_SAMPLE_FMT_DBLP);
 
-        const int cached_bytes = audio_frame2_get_data_len(s->enc_in_frame, 0);
-        if (!process_input(s, channel)) {
+        if (!check_reconfigure(s, nr_channels, channel)) {
                 return NULL;
         }
+        const int cached_bytes = audio_frame2_get_data_len(s->enc_in_frame, 0);
         if (channel != NULL) {
+                process_input(s, nr_channels, channel);
                 s->av_frame->pts =
                     get_in_ts(channel, cached_bytes / s->output_channel.bps);
         }
@@ -603,17 +654,13 @@ static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
         s->output_channel.timestamp = -1;
         int chunk_size = s->codec_ctx->frame_size * bps;
         int data_len = audio_frame2_get_data_len(s->enc_in_frame, 0);
-        char *data = audio_frame2_get_data(s->enc_in_frame, 0);
-        bool  is_float = s->codec_ctx->sample_fmt == AV_SAMPLE_FMT_FLT ||
-                         s->codec_ctx->sample_fmt == AV_SAMPLE_FMT_FLTP;
+        bool is_planar = av_sample_fmt_is_planar(s->codec_ctx->sample_fmt);
+        int ch_count = audio_frame2_get_channel_count(s->enc_in_frame);
         while (offset + chunk_size <= data_len) {
-                if (bps == 1) {
-                        signed2unsigned((char *) s->av_frame->data[0], data + offset, chunk_size);
-                } else if (is_float) {
-                        int2float((char *) s->av_frame->data[0], data + offset,
-                                  chunk_size);
+                if (is_planar || ch_count == 1) {
+                        copy_to_planar_avframe(s, chunk_size, offset);
                 } else {
-                        memcpy(s->av_frame->data[0], data + offset, chunk_size);
+                        copy_to_interleaved_avframe(s, chunk_size, offset);
                 }
                 MSG(DEBUG2, "Sending PTS %" PRId64 "\n", s->av_frame->pts);
 		int ret = avcodec_send_frame(s->codec_ctx, s->av_frame);
@@ -644,7 +691,10 @@ static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
         }
 
         // release the samples that have just been consumed
-        audio_frame2_drop_front(s->enc_in_frame, 0, offset);
+        for (int i = 0; i < audio_frame2_get_channel_count(s->enc_in_frame);
+             ++i) {
+                audio_frame2_drop_front(s->enc_in_frame, i, offset);
+        }
 
         ///fprintf(stderr, "%d %d\n", i++% 2, s->output_channel.data_len);
         if(s->output_channel.data_len) {
@@ -652,6 +702,47 @@ static audio_channel *libavcodec_compress(void *state, audio_channel * channel)
         } else {
                 return NULL;
         }
+}
+
+static audio_channel *
+libavcodec_compress_single_channel(void *state, audio_channel *channel)
+{
+        return libavcodec_compress_int(state, 1, channel);
+}
+
+static struct audio_frame2 *
+libavcodec_compress_frame_interleaved(void                      *state,
+                                      const struct audio_frame2 *in)
+{
+        struct libavcodec_codec_state *s = state;
+        audio_channel                 *out = nullptr;
+        int ch_count = 0;
+        if (in) {
+                ch_count = audio_frame2_get_channel_count(in);
+                audio_channel ch[ch_count];
+                for (int i = 0; i < ch_count; ++i) {
+                        ch[i].bps   = audio_frame2_get_bps(in);
+                        ch[i].codec = AC_PCM;
+                        ch[i].data  = audio_frame2_get_data(in, i);
+                        ch[i].data_len = audio_frame2_get_data_len(in, i);
+                        ch[i].duration = audio_frame2_get_duration(in);
+                        ch[i].timestamp = audio_frame2_get_timestamp(in);
+                        ch[i].sample_rate = audio_frame2_get_sample_rate(in);
+                }
+                out = libavcodec_compress_int(state, ch_count, ch);
+        } else {
+                ch_count = audio_frame2_get_channel_count(s->enc_in_frame);
+                out = libavcodec_compress_int(state, ch_count, nullptr);
+        }
+        if (!out) {
+                return nullptr;
+        }
+        struct audio_frame2 *ret = audio_frame2_alloc(ch_count, out->codec, out->bps, out->sample_rate);
+        // appending just the first channel since it now contains interleaved compression
+        // of both channels
+        audio_frame2_append_channel(ret, 0, out->data, out->data_len);
+        audio_frame2_set_duration(ret, out->duration);
+        return ret;
 }
 
 static audio_channel *libavcodec_decompress(void *state, audio_channel * channel)
@@ -852,13 +943,14 @@ libavcodec_get_codec_desc(void *state, size_t buflen, char *buffer)
 }
 
 static const struct audio_compress_info libavcodec_audio_codec = {
-        .supported_codecs = supported_codecs,
-        .init             = libavcodec_init,
-        .compress         = libavcodec_compress,
-        .decompress       = libavcodec_decompress,
-        .get_samplerates  = libavcodec_get_sample_rates,
-        .get_codec_info   = libavcodec_get_codec_desc,
-        .done             = libavcodec_done,
+        .supported_codecs     = supported_codecs,
+        .init                 = libavcodec_init,
+        .compress             = libavcodec_compress_single_channel,
+        .compress_interleaved = libavcodec_compress_frame_interleaved,
+        .decompress           = libavcodec_decompress,
+        .get_samplerates      = libavcodec_get_sample_rates,
+        .get_codec_info       = libavcodec_get_codec_desc,
+        .done                 = libavcodec_done,
 };
 
 REGISTER_MODULE(libavcodec,  &libavcodec_audio_codec, LIBRARY_CLASS_AUDIO_COMPRESS, AUDIO_COMPRESS_ABI_VERSION);
