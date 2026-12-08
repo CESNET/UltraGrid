@@ -172,7 +172,10 @@ install_omt() (
         ./$build
         cd ../..
 
-        cd libomtnet/build
+        cd libomtnet
+        git apply "$curdir"/patches/\
+libomtnet-0001-Discovery-Don-t-crash-if-avahi-is-not-running.patch
+        cd build
         chmod +x buildall.sh
         ./buildall.sh
         cd ../..

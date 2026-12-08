@@ -1,0 +1,24 @@
+From d0d5098e1b6e9d8c8e891e4d562fdb082f817e3a Mon Sep 17 00:00:00 2001
+From: Martin Piatka <piatka@cesnet.cz>
+Date: Tue, 8 Dec 2026 13:01:43 +0100
+Subject: [PATCH] Discovery: Don't crash if avahi is not running
+
+---
+ src/linux/OMTDiscoveryAvahi.cs | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/linux/OMTDiscoveryAvahi.cs b/src/linux/OMTDiscoveryAvahi.cs
+index ad8e7fa..9c73012 100644
+--- a/src/linux/OMTDiscoveryAvahi.cs
++++ b/src/linux/OMTDiscoveryAvahi.cs
+@@ -84,6 +84,7 @@ namespace libomtnet.linux
+             if (client == IntPtr.Zero)
+             {
+                 OMTLogging.Write("Failure creating client: " + hr, "OMTDiscoveryAvahi");
++                return;
+             }
+             browser = AvahiClient.avahi_service_browser_new(client, AvahiClient.AVAHI_IF_UNSPEC, AvahiClient.AVAHI_PROTO_UNSPEC
+                 , serviceType, IntPtr.Zero, 0, Marshal.GetFunctionPointerForDelegate(serviceBrowserCallback), IntPtr.Zero);
+-- 
+2.56.1
+
