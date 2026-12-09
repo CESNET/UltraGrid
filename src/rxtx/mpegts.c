@@ -181,8 +181,8 @@ init(struct rxtx_params *params)
         ug_pthread_mutex_init(&s->lock);
         s->mtu                = params->mtu / TS_PACKET_SIZE * TS_PACKET_SIZE;
         s->writer             = ts_create_writer();
-        s->sock               = udp_init(params->receiver, 0, 1234, params->ttl,
-                                         params->force_ip_version, false);
+        s->sock = udp_init(params->receiver, 0, params->port_base, params->ttl,
+                           params->force_ip_version, false);
         if (!s->sock) {
                 done(s);
                 return nullptr;
