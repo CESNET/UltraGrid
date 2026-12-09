@@ -244,7 +244,8 @@ get_ug_data_path()
                 return path;
         }
 
-        MSG(WARNING, "No data path could have been found!\n");
+        MSG(WARNING, "No data path could have been found (last tried: %s)!\n",
+            path);
         path[0] = '\0'; // avoid quick cached return at start
         return NULL;
 }
