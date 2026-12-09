@@ -702,11 +702,32 @@ done(void *state)
         free(s);
 }
 
+static bool
+ctl_property(void *state, enum rxtx_property p, void *val, size_t *len)
+{
+        (void) state;
+        switch (p) {
+        case GET_RTP_COMMON_STATE:
+        case SET_ULTRAGRID_RTP_MUTLI_OUT:
+        case SET_RTP_AUD_FRM_SZ:
+                return false;
+        case RXTX_PROP_AUDIO_INTERLEAVED: {
+                bool true_val = true;
+                assert(*len >= sizeof true_val);
+                *len = sizeof true_val;
+                memcpy(val, (void *) &true_val, *len);
+                return true;
+        }
+        }
+        MSG(WARNING, "Unexpected property %d queried!\n", (int) p);
+        return false;
+}
+
 static const struct rxtx_info mpegts_rxtx_info = {
         .long_name    = "MPEG transport stream",
         .create       = init,
         .done         = done,
-        .ctl_property = nullptr,
+        .ctl_property = ctl_property,
 
         .send_audio_frame = send_audio_frame,
         .recv_audio_frame = nullptr,

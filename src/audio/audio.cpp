@@ -246,9 +246,19 @@ audio_init_real(struct state_audio *s, const struct audio_options *opt)
                 }
         }
 
+        bool   interleaved_audio = false;
+        size_t len               = sizeof(interleaved_audio);
+        bool   interleaved_audio_rc =
+            rxtx_ctl_property(s->rxtx, RXTX_PROP_AUDIO_INTERLEAVED,
+                              (void *) &interleaved_audio, &len);
+        if (interleaved_audio_rc && interleaved_audio) {
+                if (!audio_codec_set_interleaved(s->audio_encoder)) {
+                        return -1;
+                }
+        }
+
         struct rtp_rxtx_common *rtp_common_state = nullptr;
-        size_t                  len =
-            sizeof rtp_common_state; // NOLINT(bugprone-sizeof-expression)
+        len = sizeof rtp_common_state; // NOLINT(bugprone-sizeof-expression)
         bool rtp_state_rc = rxtx_ctl_property(s->rxtx, GET_RTP_COMMON_STATE,
                                               (void *) &rtp_common_state, &len);
         if (rtp_state_rc) {

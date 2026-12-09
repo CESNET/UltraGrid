@@ -132,6 +132,8 @@ struct rxtx_params {
 
 enum rxtx_property {
         GET_RTP_COMMON_STATE, ///< RTP state - pointer to struct rtp_rxtx_common
+        ///< pointer to bool - true if TX uses interleaved audio; implicit - false
+        RXTX_PROP_AUDIO_INTERLEAVED,
         SET_RTP_AUD_FRM_SZ,   ///< pointer to int
         SET_ULTRAGRID_RTP_MUTLI_OUT, ///< pointer to bool
 };

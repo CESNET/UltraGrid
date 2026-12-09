@@ -634,6 +634,8 @@ ctl_property(void *state, enum rxtx_property p,
                 memcpy(val, (void *) &s->rtp_common, *len);
                 return true;
         }
+        case RXTX_PROP_AUDIO_INTERLEAVED:
+                return false; // *val=false implicitly (if false returned)
         case SET_ULTRAGRID_RTP_MUTLI_OUT: {
                 assert(*len >= sizeof(bool));
                 memcpy(&s->rtp_common->aplayback_supports_multiple_streams, val,

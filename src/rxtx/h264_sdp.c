@@ -315,6 +315,10 @@ h264_sdp_ctl_property(void *state, enum rxtx_property p,
                 memcpy(val, (void *) &s->rtp_common, *len);
                 return true;
         }
+        case RXTX_PROP_AUDIO_INTERLEAVED:
+                // false implicitly
+                // @todo *val should be actually set to true for std RTP
+                return false;
         case SET_RTP_AUD_FRM_SZ: {
                 int sz = 0;
                 assert(*len >= sizeof sz);
