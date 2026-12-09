@@ -136,8 +136,13 @@ static void * stat_event_thread(void *args);
 static void send_response(fd_t fd, struct response *resp);
 static void print_control_help();
 
+// macOS (or BSD in general) compat
 #ifndef MSG_NOSIGNAL
+#ifdef SO_NOSIGPIPE
+#define MSG_NOSIGNAL SO_NOSIGPIPE // also a valid send() flag on macOS
+#else
 #define MSG_NOSIGNAL 0
+#endif
 #endif
 
 static ssize_t write_all(fd_t fd, const void *buf, size_t count)
@@ -146,11 +151,26 @@ static ssize_t write_all(fd_t fd, const void *buf, size_t count)
     size_t rest = count;
     ssize_t w = 0;
 
-    while (rest > 0 && ((fd > 2 && (w = send(fd, p, rest, MSG_NOSIGNAL)) > 0) ||
-                            (w = write(fd, p, rest)) > 0)) {
-        p += w;
-        rest -= w;
-    }
+        while (rest > 0) {
+                errno = 0; // avoid junk errno in MSW - WSA doesn't set it
+                if (fd <= 2) {
+                        w = write(fd, p, rest);
+                } else {
+                        w = send(fd, p, rest, MSG_NOSIGNAL);
+                        // ENOTSOCK -> s->internal_fd is a pipe ouside Win
+                        if (w < 0 && errno == ENOTSOCK) {
+                                w = write(fd, p, rest);
+                        }
+                }
+                if (w <= 0) {
+                        if (errno == EINTR) {
+                                continue;
+                        }
+                        break;
+                }
+                p += w;
+                rest -= w;
+        }
 
     if (rest > 0)
         return w;
@@ -225,7 +245,7 @@ int control_init(int port, int connection_type, struct control_state **state, st
                 rc = setsockopt(s->socket_fd, SOL_SOCKET, SO_REUSEADDR,
                                 (sso_val_type) &val, sizeof(val));
                 if (rc != 0) {
-                        socket_error("Control socket - setsockopt");
+                        socket_error("Control socket - setsockopt SO_REUSEADDR");
                 }
 
                 int ipv6only = 0;
