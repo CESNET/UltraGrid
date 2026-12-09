@@ -31,6 +31,7 @@
 #include "audio/codec.h"   // for get_name_to_audio_codec
 #include "audio/types.h"   // for AC_OPUS, AC_AAC, audio_frame2_get_c...
 #include "compat/c23.h"    // for countof
+#include "compat/net.h"    // for sockaddr_storage
 #include "debug.h"         // for LOG_LEVEL_DEBUG, MSG
 #include "host.h"          // for INIT_NOERR
 #include "lib_common.h"    // for REGISTER_MODULE, library_class
@@ -40,6 +41,7 @@
 #include "utils/color_out.h" // for color_printf
 #include "utils/list.h"
 #include "utils/macros.h"  // for CONST_CAST...
+#include "utils/net.h"     // for get_sockaddr_str
 #include "utils/pthread.h" // for ug_pthread_mutex_init
 #include "video_codec.h"   // for get_codec_name
 
@@ -161,6 +163,21 @@ usage()
         color_printf("\n");
 }
 
+static void
+print_receiver(struct rxtx_params *params)
+{
+        struct sockaddr_storage ss;
+        socklen_t               ss_len = sizeof(ss);
+        int                     mode   = params->force_ip_version;
+        if (resolve_addrinfo(params->receiver, params->port_base, &ss, &ss_len,
+                             &mode) == 0) {
+                char  buf[ADDR_STR_BUF_LEN];
+                char *addr_port = get_sockaddr_str((struct sockaddr *) &ss,
+                                                   ss_len, buf, sizeof buf);
+                MSG(INFO, "Sending to %s (%s)\n", addr_port, params->receiver);
+        }
+}
+
 static void *
 init(struct rxtx_params *params)
 {
@@ -207,6 +224,7 @@ init(struct rxtx_params *params)
         }
         snprintf_ch(params->audio_compression, "Opus");
 
+        print_receiver(params);
         MSG(WARNING, "MPEG TS TX support is incomplete and currently preview "
                      "only! It is in an early state of development. Feel free "
                      "to report bugs and compatibility issues.\n");
