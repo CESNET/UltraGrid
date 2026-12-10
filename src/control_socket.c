@@ -109,6 +109,8 @@ typedef struct control_state {
         /// @var internal_fd is used for internal communication
         fd_t internal_fd[2];
         int network_port;
+        bool loopback_only;
+        bool ipv6;
         struct module *root_module;
 
         pthread_mutex_t stats_lock;
@@ -329,14 +331,6 @@ control_init(const char *config, struct control_state **state,
         s->mod.new_message = new_control_message;
         s->mod.priv_data = s;
 
-        if(connection_type == 0) {
-                s->network_port = port;
-                s->connection_type = SERVER;
-        } else {
-                s->network_port = port;
-                s->connection_type = CLIENT;
-        }
-
         // handle deprecated param (remove then)
         if (get_commandline_param("control-accept-global")) {
                 MSG(WARNING, "param control-accept-global deprecated, use "
@@ -347,6 +341,11 @@ control_init(const char *config, struct control_state **state,
                         sock_domain = AF_INET6;
                 }
         }
+
+        s->network_port = port;
+        s->connection_type = connection_type == 0 ? SERVER : CLIENT;
+        s->ipv6 = sock_domain == AF_INET6;
+        s->loopback_only = loopback_only;
 
         if(s->connection_type == SERVER) {
                 s->socket_fd = socket(sock_domain, SOCK_STREAM, 0);
@@ -879,9 +878,12 @@ static void process_messages(struct control_state *s)
                         struct response *r;
                         uint16_t port = socket_get_recv_port(s->socket_fd);
                         if (port) {
-                                char port_str[6];
-                                snprintf(port_str, sizeof port_str, "%hu", port);
-                                r = new_response(RESPONSE_OK, port_str);
+                                char port_info[100];
+                                snprintf_ch(port_info, "%hu (IPv%c, %s)", port,
+                                            s->ipv6 ? '6' : '4',
+                                            s->loopback_only ? "loopback"
+                                                             : "global");
+                                r = new_response(RESPONSE_OK, port_info);
                         } else {
                                 r = new_response(RESPONSE_INT_SERV_ERR, "get_recv_port");
                         }
