@@ -145,12 +145,16 @@ struct state_uv {
                 register_should_exit_callback(&root_module, state_uv::should_exit_capture_callback, this);
         }
         ~state_uv() {
+                if (exporter != nullptr) {
+                        export_destroy(exporter);
+                }
                 module_done(&root_module);
                 destroy_root_module(&root_module);
         }
 
         struct vidcap *capture_device{};
         struct display *display_device{};
+        struct exporter *exporter{};
 
         struct state_audio *audio{};
 
@@ -1271,13 +1275,13 @@ int main(int argc, char *argv[])
         opt.audio.parent = &uv.root_module;
         opt.rxtx.parent = &uv.root_module;
 
-        struct exporter *exporter =
+        uv.exporter =
             export_init(&uv.root_module, opt.export_opts, opt.should_export);
-        if (exporter == nullptr) {
+        if (uv.exporter == nullptr) {
                 log_msg(LOG_LEVEL_ERROR, "Export initialization failed.\n");
                 EXIT(EXIT_FAILURE);
         }
-        opt.audio.exporter = opt.rxtx.video_exporter = exporter;
+        opt.audio.exporter = opt.rxtx.video_exporter = uv.exporter;
 
         ret = control_init(opt.control_port_cfg, &control, &uv.root_module,
                            opt.rxtx.force_ip_version);
@@ -1416,8 +1420,6 @@ cleanup:
         if (uv.state_rxtx) {
                 rxtx_join(uv.state_rxtx);
         }
-
-        export_destroy(exporter);
 
         signal(SIGINT, SIG_DFL);
         signal(SIGTERM, SIG_DFL);
