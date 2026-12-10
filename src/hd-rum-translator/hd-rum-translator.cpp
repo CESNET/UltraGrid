@@ -591,7 +591,7 @@ static void usage(const char *progname) {
              "8M for uncompressed video\n"
           << SBOLD("\tport") << " - UDP port number\n";
     col() << SUNDERLINE("global_opts") << " may be:\n"
-          << SBOLD("\t--control-port|-n <port_number>[:0|:1]")
+          << SBOLD("\t--control-port|-n <port_number>[:s|:c]")
           << " - control port to connect to, optionally client/server "
              "(default)\n"
           << SBOLD("\t--blend|-B")

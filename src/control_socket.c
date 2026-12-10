@@ -196,26 +196,27 @@ new_control_message(struct module *m)
 static void
 usage() {
         color_printf(TBOLD("Control Port") " usage:\n");
-        color_printf("\t" TBOLD(TRED("--control-port|-n <port>") "[:0|:1]")
+        color_printf("\t" TBOLD(TRED("--control-port|-n <port>") "[:server|client]")
                      "\n");
         color_printf("\t" TBOLD("--control-port|-n help")
                      "\n");
         color_printf("\nwhere:\n");
-        color_printf("\t" TBOLD("0") " - server mode (the default)\n");
-        color_printf("\t" TBOLD("1") " - client mode\n");
+        color_printf("\t" TBOLD("server") " - server mode (the default)\n");
+        color_printf("\t" TBOLD("client") " - client mode\n");
         color_printf("\n");
         color_printf("If port number is not specified, a dynamic one is used.\n");
 }
 
 static bool
-parse_control_port(const char *config, int *control_port, int *connection_type)
+parse_control_port(char *config, int *control_port, int *connection_type)
 {
         char *endptr = nullptr;
-        *control_port = strtol(config, &endptr, 10);
-        if (*control_port < 0 || *control_port > 65535) {
-                MSG(ERROR, "Wrong port number: %d!\n", *control_port);
+        long val = strtol(config, &endptr, 10);
+        if (val < 0 || val > 65535) {
+                MSG(ERROR, "Wrong port number: %ld!\n", val);
                 return false;
         }
+        *control_port = (int) val;
         if (!*endptr) { // nothing more to process
                 return true;
         }
@@ -224,17 +225,24 @@ parse_control_port(const char *config, int *control_port, int *connection_type)
                 MSG(ERROR, "Trailing symbols: %s\n", endptr);
                 return false;
         }
-        const char *con_type = endptr + 1;
-
-        *connection_type = strtol(con_type, &endptr, 10);
-        if (*connection_type < 0 || *connection_type > 1) {
-                MSG(ERROR, "Connection type must be either 0 (server) "
-                           "or 1 (client)\n");
-                return false;
-        }
-        if (*endptr) {
-                MSG(ERROR, "Trailing control port configuration: %s\n", endptr);
-                return false;
+        config = endptr + 1;
+        char *save_ptr = nullptr;
+        char *item = nullptr;
+        while ((item = strtok_r(config, ":", &save_ptr))) {
+                config = nullptr;
+                if (!strcmp(item, "0") || !strcmp(item, "1")) {
+                        MSG(WARNING, "Deprecated - use 'server' or 'client' "
+                                     "instead of '0' and '1'\n");
+                }
+                if (!strcmp(item, "0") || IS_PREFIX_WO_VAL(item, "server")) {
+                        *connection_type = 0;
+                } else if (!strcmp(item, "1") ||
+                           IS_PREFIX_WO_VAL(item, "client")) {
+                        *connection_type = 1;
+                } else {
+                        MSG(ERROR, "Unknown option: %s\n", item);
+                        return false;
+                }
         }
         return true;
 }
@@ -280,7 +288,10 @@ control_init(const char *config, struct control_state **state,
 
         int port = 0;
         int connection_type = 0;
-        if (!parse_control_port(config, &port, &connection_type)) {
+        char *tmp = strdup(config);
+        bool parsed = parse_control_port(tmp, &port, &connection_type);
+        free(tmp);
+        if (!parsed) {
                 return -EXIT_FAIL_USAGE;
         }
 
