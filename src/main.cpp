@@ -1283,8 +1283,7 @@ int main(int argc, char *argv[])
         }
         opt.audio.exporter = opt.rxtx.video_exporter = uv.exporter;
 
-        ret = control_init(opt.control_port_cfg, &control, &uv.root_module,
-                           opt.rxtx.force_ip_version);
+        ret = control_init(opt.control_port_cfg, &control, &uv.root_module);
         if (ret < 0) {
                 LOG(LOG_LEVEL_FATAL) << "Error: Unable to initialize remote control!\n";
                 EXIT(-ret);

@@ -72,6 +72,7 @@
 #include "utils/macros.h"    // for to_fourcc
 #include "utils/net.h"
 #include "utils/pthread.h" // for CHK_PTHR, ug_pthread_mutex_init
+#include "utils/text.h"    // for color_printf_wrapped
 #include "utils/thread.h"
 #include "utils/unicode.h" // for wcs_to_mbs_fallb
 
@@ -196,7 +197,7 @@ new_control_message(struct module *m)
 static void
 usage() {
         color_printf(TBOLD("Control Port") " usage:\n");
-        color_printf("\t" TBOLD(TRED("--control-port|-n <port>") "[opts]")
+        color_printf("\t" TBOLD(TRED("--control-port|-n <port>") "[params]")
                      "\n");
         color_printf("\t" TBOLD("--control-port|-n help")
                      "\n");
@@ -204,15 +205,19 @@ usage() {
         color_printf("\t" TBOLD("server") " - server mode (the default)\n");
         color_printf("\t" TBOLD("client") " - client mode\n");
         color_printf("\t" TBOLD("ipv6") "   - listen on IPv6 (with V6_ONLY=0)\n");
+        color_printf("\t" TBOLD("global") " - bind to all addresses instead of loopback\n");
         color_printf("\n");
         color_printf("If port number is not specified, a dynamic one is used.\n");
         color_printf("\n");
-        color_printf("Listening implicitly on IPv4.\n");
+        color_printf_wrapped(
+            "Listening implicitly on IPv4 loopback. With both :ipv6 and "
+            ":global both IPv4 and IPv6 connections are accepted but :ipv6 "
+            "alone accepts connections to ::1 only.\n");
 }
 
 static bool
 parse_control_port(char *config, int *control_port, int *connection_type,
-                   int *sock_domain)
+                   int *sock_domain, bool *loopback_only)
 {
         char *endptr = nullptr;
         long val = strtol(config, &endptr, 10);
@@ -245,6 +250,8 @@ parse_control_port(char *config, int *control_port, int *connection_type,
                         *connection_type = 1;
                 } else if (!strcasecmp(item, "ipv6")) {
                         *sock_domain = AF_INET6;
+                } else if (IS_PREFIX_WO_VAL(item, "global")) {
+                        *loopback_only = false;
                 } else {
                         MSG(ERROR, "Unknown option: %s\n", item);
                         return false;
@@ -257,24 +264,28 @@ parse_control_port(char *config, int *control_port, int *connection_type,
  * from both IPv4 and IPv6 hosts. This behavior can be modified
  * using the IPPROTO_IPV6 level socket option IPV6_V6ONLY if required.*/
 static void
-set_bind_address(bool ipv6, uint16_t network_port,
+set_bind_address(bool ipv6, uint16_t network_port, bool loopback_only,
                  struct sockaddr_storage *ss, socklen_t *s_len)
 {
         if (ipv6) {
                 struct sockaddr_in6 *s_in6 = (void *) ss;
                 s_in6->sin6_family         = AF_INET6;
-                s_in6->sin6_addr           = in6addr_any;
-                s_in6->sin6_port           = htons(network_port);
-                *s_len                     = sizeof *s_in6;
+                s_in6->sin6_addr =
+                    loopback_only ? in6addr_loopback : in6addr_any;
+                s_in6->sin6_port = htons(network_port);
+                *s_len           = sizeof *s_in6;
         } else {
                 struct sockaddr_in *s_in = (void *) ss;
                 s_in->sin_family         = AF_INET;
-                s_in->sin_addr.s_addr    = htonl(INADDR_ANY);
+                s_in->sin_addr.s_addr =
+                    htonl(loopback_only ? INADDR_LOOPBACK : INADDR_ANY);
                 s_in->sin_port           = htons(network_port);
                 *s_len                   = sizeof *s_in;
         }
 }
 
+ADD_TO_PARAM("control-accept-global", "* control-accept-global\n"
+                "  [DEPRECATED] Open control socket to public network.\n");
 ADD_TO_PARAM("control-report-audio-ch-count", "* control-report-audio-ch-count=<count>\n"
                 "  The number of channels reported over control port.\n");
 
@@ -294,9 +305,10 @@ control_init(const char *config, struct control_state **state,
         int port = 0;
         int connection_type = 0;
         int sock_domain = AF_INET;
+        bool loopback_only = true;
         char *tmp = strdup(config);
-        bool  parsed =
-            parse_control_port(tmp, &port, &connection_type, &sock_domain);
+        bool  parsed = parse_control_port(tmp, &port, &connection_type,
+                                          &sock_domain, &loopback_only);
         free(tmp);
         if (!parsed) {
                 return -EXIT_FAIL_USAGE;
@@ -325,6 +337,17 @@ control_init(const char *config, struct control_state **state,
                 s->connection_type = CLIENT;
         }
 
+        // handle deprecated param (remove then)
+        if (get_commandline_param("control-accept-global")) {
+                MSG(WARNING, "param control-accept-global deprecated, use "
+                             "'--control-port <port>:global[:ipv6]' instead "
+                             "(port may be 0)...\n");
+                loopback_only = false;
+                if (s->connection_type == SERVER) {
+                        sock_domain = AF_INET6;
+                }
+        }
+
         if(s->connection_type == SERVER) {
                 s->socket_fd = socket(sock_domain, SOCK_STREAM, 0);
                 if (s->socket_fd == INVALID_SOCKET) {
@@ -350,8 +373,8 @@ control_init(const char *config, struct control_state **state,
 
                 struct sockaddr_storage ss = { 0 };
                 socklen_t s_len = 0;
-                set_bind_address(sock_domain == AF_INET6, s->network_port, &ss,
-                                 &s_len);
+                set_bind_address(sock_domain == AF_INET6, s->network_port,
+                                 loopback_only, &ss, &s_len);
                 rc = bind(s->socket_fd, (const struct sockaddr *) &ss, s_len);
                 if (rc != 0) {
                         socket_error("Control socket - bind");
@@ -885,8 +908,6 @@ static void set_socket_nonblock(fd_t fd) {
 #endif
 }
 
-ADD_TO_PARAM("control-accept-global", "* control-accept-global\n"
-                "  Open control socket to public network.\n");
 static void * control_thread(void *args)
 {
         set_thread_name(__func__);
@@ -955,16 +976,6 @@ static void * control_thread(void *args)
                                 // all remote sockets are written sequentially so
                                 // we don't want to block if one gets stuck
                                 set_socket_nonblock(fd);
-
-                                // refuse remote connections by default
-                                if (!get_commandline_param("control-accept-global") &&
-                                                !is_addr_loopback((struct sockaddr *) &client_addr)) {
-                                        log_msg(LOG_LEVEL_WARNING, "[control socket] Refusing remote connection. Use \"--param control-accept-global\" to allow UG control from a remote host.\n");
-                                        const char *msg = "unauthorized\r\n";
-                                        write_all(fd, msg, strlen(msg));
-                                        CLOSESOCKET(fd);
-                                        continue;
-                                }
 
                                 // add to list
                                 clients = add_client(clients, fd);
