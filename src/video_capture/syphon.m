@@ -542,10 +542,19 @@ static void probe_devices_callback(struct state_vidcap_syphon *s)
                 s->probed_devices_count += 1;
                 s->probed_devices = (struct device_info *) realloc(s->probed_devices, s->probed_devices_count * sizeof(struct device_info));
                 memset(&s->probed_devices[s->probed_devices_count - 1], 0, sizeof(struct device_info));
-                snprintf(s->probed_devices[s->probed_devices_count - 1].dev, sizeof s->probed_devices[s->probed_devices_count - 1].dev,
-                                ":app=%s", [[item objectForKey:@"SyphonServerDescriptionAppNameKey"] UTF8String]);
-                snprintf(s->probed_devices[s->probed_devices_count - 1].name, sizeof s->probed_devices[s->probed_devices_count - 1].name,
-                                "Syphon %s", [[item objectForKey:@"SyphonServerDescriptionAppNameKey"] UTF8String]);
+                const char *name = [[item objectForKey:@"SyphonServerDescriptionNameKey"] UTF8String];
+
+                if(name && strlen(name) > 0){
+                    snprintf(s->probed_devices[s->probed_devices_count - 1].dev, sizeof(s->probed_devices[s->probed_devices_count - 1].dev),
+                                    ":app=%s:name=%s", [[item objectForKey:@"SyphonServerDescriptionAppNameKey"] UTF8String], name);
+                    snprintf(s->probed_devices[s->probed_devices_count - 1].name, sizeof s->probed_devices[s->probed_devices_count - 1].name,
+                                    "Syphon %s (%s)", [[item objectForKey:@"SyphonServerDescriptionAppNameKey"] UTF8String], name);
+                } else{
+                    snprintf(s->probed_devices[s->probed_devices_count - 1].dev, sizeof(s->probed_devices[s->probed_devices_count - 1].dev),
+                                    ":app=%s", [[item objectForKey:@"SyphonServerDescriptionAppNameKey"] UTF8String]);
+                    snprintf(s->probed_devices[s->probed_devices_count - 1].name, sizeof s->probed_devices[s->probed_devices_count - 1].name,
+                                    "Syphon %s", [[item objectForKey:@"SyphonServerDescriptionAppNameKey"] UTF8String]);
+                }
         }
 }
 
