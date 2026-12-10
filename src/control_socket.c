@@ -218,8 +218,7 @@ usage() {
 }
 
 static bool
-parse_control_port(char *config, int *control_port, int *connection_type,
-                   int *sock_domain, bool *loopback_only)
+parse_control_port(char *config, control_state *s)
 {
         char *endptr = nullptr;
         long val = strtol(config, &endptr, 10);
@@ -227,7 +226,7 @@ parse_control_port(char *config, int *control_port, int *connection_type,
                 MSG(ERROR, "Wrong port number: %ld!\n", val);
                 return false;
         }
-        *control_port = (int) val;
+        s->network_port = (int) val;
         if (!*endptr) { // nothing more to process
                 return true;
         }
@@ -246,14 +245,14 @@ parse_control_port(char *config, int *control_port, int *connection_type,
                                      "instead of '0' and '1'\n");
                 }
                 if (!strcmp(item, "0") || IS_PREFIX_WO_VAL(item, "server")) {
-                        *connection_type = 0;
+                        s->connection_type = SERVER;
                 } else if (!strcmp(item, "1") ||
                            IS_PREFIX_WO_VAL(item, "client")) {
-                        *connection_type = 1;
+                        s->connection_type = CLIENT;
                 } else if (!strcasecmp(item, "ipv6")) {
-                        *sock_domain = AF_INET6;
+                        s->ipv6 = true;
                 } else if (IS_PREFIX_WO_VAL(item, "global")) {
-                        *loopback_only = false;
+                        s->loopback_only = false;
                 } else {
                         MSG(ERROR, "Unknown option: %s\n", item);
                         return false;
@@ -304,26 +303,14 @@ control_init(const char *config, struct control_state **state,
                 return 1;
         }
 
-        int port = 0;
-        int connection_type = 0;
-        int sock_domain = AF_INET;
-        bool loopback_only = true;
-        char *tmp = strdup(config);
-        bool  parsed = parse_control_port(tmp, &port, &connection_type,
-                                          &sock_domain, &loopback_only);
-        free(tmp);
-        if (!parsed) {
-                return -EXIT_FAIL_USAGE;
-        }
-
         control_state *s = calloc(1, sizeof *s);
         s->magic = MAGIC;
+        s->loopback_only = true;
         ug_pthread_mutex_init(&s->stats_lock);
         s->socket_fd = INVALID_SOCKET;
         pthread_cond_init(&s->stat_event_cv, nullptr);
         s->stat_event_queue = simple_linked_list_init();
         s->audio_channel_report_count = 16;
-
         s->root_module = root_module;
 
         module_init_default(&s->mod);
@@ -331,24 +318,28 @@ control_init(const char *config, struct control_state **state,
         s->mod.new_message = new_control_message;
         s->mod.priv_data = s;
 
+        char *tmp = strdup(config);
+        bool  parsed = parse_control_port(tmp, s);
+        free(tmp);
+        if (!parsed) {
+                control_done(s);
+                return -EXIT_FAIL_USAGE;
+        }
+
         // handle deprecated param (remove then)
         if (get_commandline_param("control-accept-global")) {
                 MSG(WARNING, "param control-accept-global deprecated, use "
                              "'--control-port <port>:global[:ipv6]' instead "
                              "(port may be 0)...\n");
-                loopback_only = false;
+                s->loopback_only = false;
                 if (s->connection_type == SERVER) {
-                        sock_domain = AF_INET6;
+                        s->ipv6 = true;
                 }
         }
 
-        s->network_port = port;
-        s->connection_type = connection_type == 0 ? SERVER : CLIENT;
-        s->ipv6 = sock_domain == AF_INET6;
-        s->loopback_only = loopback_only;
-
         if(s->connection_type == SERVER) {
-                s->socket_fd = socket(sock_domain, SOCK_STREAM, 0);
+                const int sock_domain = s->ipv6 ? AF_INET6 : AF_INET;
+                s->socket_fd          = socket(sock_domain, SOCK_STREAM, 0);
                 if (s->socket_fd == INVALID_SOCKET) {
                         socket_error("Control socket - socket");
                         HANDLE_ERROR
@@ -361,7 +352,7 @@ control_init(const char *config, struct control_state **state,
                         socket_error("Control socket - setsockopt SO_REUSEADDR");
                 }
 
-                if (sock_domain == AF_INET6) {
+                if (s->ipv6) {
                         int ipv6only = 0;
                         if (setsockopt(s->socket_fd, IPPROTO_IPV6, IPV6_V6ONLY,
                                        (char *) &ipv6only,
@@ -372,8 +363,8 @@ control_init(const char *config, struct control_state **state,
 
                 struct sockaddr_storage ss = { 0 };
                 socklen_t s_len = 0;
-                set_bind_address(sock_domain == AF_INET6, s->network_port,
-                                 loopback_only, &ss, &s_len);
+                set_bind_address(s->ipv6, s->network_port, s->loopback_only,
+                                 &ss, &s_len);
                 rc = bind(s->socket_fd, (const struct sockaddr *) &ss, s_len);
                 if (rc != 0) {
                         socket_error("Control socket - bind");
@@ -386,7 +377,7 @@ control_init(const char *config, struct control_state **state,
                         }
                 }
         } else {
-                if (sock_domain == AF_INET6) {
+                if (s->ipv6) {
                         log_msg(LOG_LEVEL_ERROR, "Control socket: IPv6 unimplemented in client mode!\n");
                         HANDLE_ERROR
                 }
