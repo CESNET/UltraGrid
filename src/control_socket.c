@@ -135,7 +135,7 @@ static ssize_t write_all(fd_t fd, const void *buf, size_t count);
 static void * control_thread(void *args);
 static void * stat_event_thread(void *args);
 static void send_response(fd_t fd, struct response *resp);
-static void print_control_help();
+static void control_print_commands();
 
 // macOS (or BSD in general) compat
 #ifndef MSG_NOSIGNAL
@@ -191,6 +191,20 @@ new_control_message(struct module *m)
         if (ret <= 0) {
                 MSG(ERROR, "Cannot write to pipe!\n");
         }
+}
+
+static void
+usage() {
+        color_printf(TBOLD("Control Port") " usage:\n");
+        color_printf("\t" TBOLD(TRED("--control-port|-n <port>") "[:0|:1]")
+                     "\n");
+        color_printf("\t" TBOLD("--control-port|-n help")
+                     "\n");
+        color_printf("\nwhere:\n");
+        color_printf("\t" TBOLD("0") " - server mode (the default)\n");
+        color_printf("\t" TBOLD("1") " - client mode\n");
+        color_printf("\n");
+        color_printf("If port number is not specified, a dynamic one is used.\n");
 }
 
 static bool
@@ -258,6 +272,11 @@ control_init(const char *config, struct control_state **state,
 #define HANDLE_ERROR                                                           \
         control_done(s);                                                       \
         return -EXIT_FAIL_CONTROL_SOCK;
+
+        if (!strcmp(config, "help")) {
+                usage();
+                return 1;
+        }
 
         int port = 0;
         int connection_type = 0;
@@ -535,7 +554,7 @@ static int process_msg(struct control_state *s, fd_t client_fd, char *message, s
                 exit_uv(0);
                 resp = new_response(RESPONSE_OK, NULL);
         } else if (strcasecmp(message, "help") == 0) {
-                print_control_help();
+                control_print_commands();
                 return ret;
         } else if (strcasecmp(message, "noop") == 0) {
                 return ret;
@@ -1156,7 +1175,7 @@ get_control_state(struct module *mod)
         return (struct control_state *) control_mod->priv_data;
 }
 
-static void print_control_help() {
+static void control_print_commands() {
         char fn1_flbk[128] = "[1]";
         const char *footn1 = wcs_to_mbs_fallb(W_SUPERSCRIPT_ONE, fn1_flbk);
         color_printf("Control internal commands:\n"

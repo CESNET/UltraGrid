@@ -40,8 +40,6 @@
 
 #include "compat/c23.h" // IWYU pragma: keep for bool
 
-#define DEFAULT_CONTROL_PORT 5054
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -53,7 +51,8 @@ struct module;
  * @param[in] force_ip_version IP version to force (4 or 6). Use 0 to
  *                             use default (both 4 and 6 if available)
  * @retval 0 if success
- * @retval -rc error
+ * @retval 1 help shown
+ * @retval -rc error occurred
  */
 int control_init(const char *config, struct control_state **state,
                  struct module *root_module, int force_ip_version);

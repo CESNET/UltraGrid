@@ -238,8 +238,9 @@ usage(bool full = false)
                     { "print verbose messages (optionally specify level [0-" +
                       to_string(LOG_LEVEL_MAX) + "])" });
                 print_help_item("--list-modules", {"prints list of modules"});
-                print_help_item("--control-port <port>[:0|1]", {"set control port (default port: " + to_string(DEFAULT_CONTROL_PORT) + ")",
-                                "connection types: 0- Server (default), 1- Client"});
+                print_help_item("--control-port <port>[params]",
+                                { "set control port (dynamic by default), use "
+                                  "'help' for usage" });
                 print_help_item("-x, --protocol <proto>", {"transmission protocol to use (see `-x help`)"});
 #ifdef HAVE_IPv6
                 print_help_item("-4/-6", {"force IPv4/IPv6 resolving"});
@@ -1280,9 +1281,12 @@ int main(int argc, char *argv[])
 
         ret = control_init(opt.control_port_cfg, &control, &uv.root_module,
                            opt.rxtx.force_ip_version);
-        if (ret != 0) {
+        if (ret < 0) {
                 LOG(LOG_LEVEL_FATAL) << "Error: Unable to initialize remote control!\n";
                 EXIT(-ret);
+        }
+        if (ret == 1) {
+                EXIT(0);
         }
 
         if(!opt.nat_traverse_config
