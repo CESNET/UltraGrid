@@ -9,21 +9,28 @@ on:
   push:
     branches:
       - macos-build
+      - macos-build-arm64
+      - macos-build-x86_64
 
 jobs:
   macOS:
-    name: run macOS (${{ matrix.arch }})
+    name: run macOS (${{ matrix.target.arch }})
     strategy:
       fail-fast: false
       matrix:
-        include:
+        target:
           - os: macos-15
             arch: arm64
             runner_var: MACOS_ARM64_RUNNER # custom runner - repo var name
           - os: macos-15-intel
             arch: x86_64
             runner_var: MACOS_X86_64_RUNNER # custom runner - repo var name
-    runs-on: ${{ vars[matrix.runner_var] || matrix.os }}
+        exclude:
+          - target:
+              arch: ${{ github.ref_name == 'macos-build-arm64' && 'x86_64' || '' }}
+          - target:
+              arch: ${{ github.ref_name == 'macos-build-x86_64' && 'arm64' || '' }}
+    runs-on: ${{ vars[matrix.target.runner_var] || matrix.target.os }}
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       SDK_NONFREE_PATH: /private/var/tmp/sdks-nonfree
@@ -65,7 +72,7 @@ jobs:
       uses: actions/cache@main
       with:
         path: /var/tmp/XIMEA.pkg
-        key: cache-ximea-${{ matrix.arch }}-${{ steps.etags.outputs.ximea }}
+        key: cache-ximea-${{ matrix.target.arch }}-${{ steps.etags.outputs.ximea }}
     - name: Download XIMEA
       if: steps.cache-macos-ximea.outputs.cache-hit == ''
       run: curl -LSf "$XIMEA_DOWNLOAD_URL" -o /private/var/tmp/XIMEA.pkg
