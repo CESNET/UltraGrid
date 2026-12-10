@@ -53,8 +53,10 @@ struct module;
  * @param[in] force_ip_version IP version to force (4 or 6). Use 0 to
  *                             use default (both 4 and 6 if available)
  * @retval 0 if success
+ * @retval -rc error
  */
-int control_init(int port, int connection_type, struct control_state **state, struct module *root_module, int force_ip_version);
+int control_init(const char *config, struct control_state **state,
+                 struct module *root_module, int force_ip_version);
 struct control_state *get_control_state(struct module *mod);
 void control_start(struct control_state *state);
 void control_done(struct control_state *s);

@@ -645,8 +645,7 @@ struct cmdline_parameters {
     int port;
     vector<struct host_opts> hosts;
     int host_count;
-    int control_port = -1;
-    int control_connection_type = 0;
+    char control_port_cfg[128] = "";
     int server_port = -1;
     struct hd_rum_output_conf out_conf = {NORMAL, NULL};
     const char *capture_filter = NULL;
@@ -713,12 +712,7 @@ static int parse_global_opts(int argc, char **argv,
                                  nullptr)) != -1) {
                 switch (ch) {
                 case 'n':
-                        parsed->control_port            = stoi(optarg);
-                        parsed->control_connection_type = 0;
-                        if (strchr(optarg, ':') != nullptr) {
-                                parsed->control_connection_type =
-                                    stoi(strchr(optarg, ':') + 1);
-                        }
+                        snprintf_ch(parsed->control_port_cfg, "%s", optarg);
                         break;
                 case 'b':
                         print_capabilities("");
@@ -1114,10 +1108,14 @@ int main(int argc, char **argv)
 
     printf("listening on *:%d\n", udp_get_udp_rx_port(sock_in));
 
-    if (params.control_port != -1) {
-        if (control_init(params.control_port, params.control_connection_type, &state.control_state, &state.mod, 0) != 0) {
+    if (strlen(params.control_port_cfg) > 0) {
+        int rc = control_init(params.control_port_cfg, &state.control_state, &state.mod, 0);
+        if (rc < 0) {
             fprintf(stderr, "Warning: Unable to create remote control.\n");
-            EXIT(EXIT_FAIL_CONTROL_SOCK);
+            EXIT(-rc);
+        }
+        if (rc == 1) {
+            EXIT(0);
         }
         control_start(state.control_state);
     }

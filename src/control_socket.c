@@ -58,6 +58,7 @@
 #endif
 #include <sys/time.h>              // for timeval, gettimeofday
 
+#include "compat/c23.h" // IWYU pragma: keep
 #include "compat/net.h" // for net related
 #include "compat/platform_pipe.h"
 #include "debug.h" // for LOG_LEVEL_ERROR, MSG, log_msg, LOG...
@@ -192,6 +193,38 @@ new_control_message(struct module *m)
         }
 }
 
+static bool
+parse_control_port(const char *config, int *control_port, int *connection_type)
+{
+        char *endptr = nullptr;
+        *control_port = strtol(config, &endptr, 10);
+        if (*control_port < 0 || *control_port > 65535) {
+                MSG(ERROR, "Wrong port number: %d!\n", *control_port);
+                return false;
+        }
+        if (!*endptr) { // nothing more to process
+                return true;
+        }
+
+        if (*endptr != ':') {
+                MSG(ERROR, "Trailing symbols: %s\n", endptr);
+                return false;
+        }
+        const char *con_type = endptr + 1;
+
+        *connection_type = strtol(con_type, &endptr, 10);
+        if (*connection_type < 0 || *connection_type > 1) {
+                MSG(ERROR, "Connection type must be either 0 (server) "
+                           "or 1 (client)\n");
+                return false;
+        }
+        if (*endptr) {
+                MSG(ERROR, "Trailing control port configuration: %s\n", endptr);
+                return false;
+        }
+        return true;
+}
+
 /* setting address to in6addr_any allows connections to be established
  * from both IPv4 and IPv6 hosts. This behavior can be modified
  * using the IPPROTO_IPV6 level socket option IPV6_V6ONLY if required.*/
@@ -218,11 +251,19 @@ set_bind_address(int ip_version, uint16_t network_port,
 ADD_TO_PARAM("control-report-audio-ch-count", "* control-report-audio-ch-count=<count>\n"
                 "  The number of channels reported over control port.\n");
 
-int control_init(int port, int connection_type, struct control_state **state, struct module *root_module, int force_ip_version)
+int
+control_init(const char *config, struct control_state **state,
+             struct module *root_module, int force_ip_version)
 {
 #define HANDLE_ERROR                                                           \
         control_done(s);                                                       \
-        return -1;
+        return -EXIT_FAIL_CONTROL_SOCK;
+
+        int port = 0;
+        int connection_type = 0;
+        if (!parse_control_port(config, &port, &connection_type)) {
+                return -EXIT_FAIL_USAGE;
+        }
 
         control_state *s = calloc(1, sizeof *s);
         s->magic = MAGIC;

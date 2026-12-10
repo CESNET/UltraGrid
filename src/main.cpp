@@ -554,8 +554,7 @@ struct ug_options {
         bool should_export = false;
         char *export_opts = NULL;
 
-        int control_port = 0;
-        int connection_type = 0;
+        char control_port_cfg[128] = "";
 
         const char *postprocess = NULL;
         const char *requested_display = "none";
@@ -664,28 +663,6 @@ static bool parse_protocol(int ch, char *optarg, struct ug_options *opt) {
         copy_to_char_array(opt->net_protocol, proto);
         copy_to_char_array(opt->rxtx.protocol_opts, cfg);
 
-        return true;
-}
-
-static bool parse_control_port(char *optarg, struct ug_options *opt) {
-        if (strchr(optarg, ':')) {
-                char *save_ptr = NULL;
-                char *tok;
-                opt->control_port = atoi(strtok_r(optarg, ":", &save_ptr));
-                opt->connection_type = atoi(strtok_r(NULL, ":", &save_ptr));
-
-                if (opt->connection_type < 0 || opt->connection_type > 1){
-                        usage(uv_argv[0]);
-                        return false;
-                }
-                if ((tok = strtok_r(NULL, ":", &save_ptr))) {
-                        usage(uv_argv[0]);
-                        return false;
-                }
-        } else {
-                opt->control_port = atoi(optarg);
-                opt->connection_type = 0;
-        }
         return true;
 }
 
@@ -942,9 +919,7 @@ parse_options_internal(int argc, char *argv[], struct ug_options *opt)
                         snprintf_ch(opt->rxtx.encryption, "%s", optarg);
                         break;
                 case 'n':
-                        if (!parse_control_port(optarg_copy, opt)) {
-                                return -EXIT_FAIL_USAGE;
-                        }
+                        snprintf_ch(opt->control_port_cfg, "%s", optarg);
                         break;
                 case 'V':
                         break; // already handled in common_preinit()
@@ -1303,10 +1278,11 @@ int main(int argc, char *argv[])
         }
         opt.audio.exporter = opt.rxtx.video_exporter = exporter;
 
-        if (control_init(opt.control_port, opt.connection_type, &control,
-                         &uv.root_module, opt.rxtx.force_ip_version) != 0) {
+        ret = control_init(opt.control_port_cfg, &control, &uv.root_module,
+                           opt.rxtx.force_ip_version);
+        if (ret != 0) {
                 LOG(LOG_LEVEL_FATAL) << "Error: Unable to initialize remote control!\n";
-                EXIT(EXIT_FAIL_CONTROL_SOCK);
+                EXIT(-ret);
         }
 
         if(!opt.nat_traverse_config
