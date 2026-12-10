@@ -1109,7 +1109,7 @@ int main(int argc, char **argv)
     printf("listening on *:%d\n", udp_get_udp_rx_port(sock_in));
 
     if (strlen(params.control_port_cfg) > 0) {
-        int rc = control_init(params.control_port_cfg, &state.control_state, &state.mod, 0);
+        int rc = control_init(params.control_port_cfg, &state.control_state, &state.mod);
         if (rc < 0) {
             fprintf(stderr, "Warning: Unable to create remote control.\n");
             EXIT(-rc);

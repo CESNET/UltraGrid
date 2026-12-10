@@ -55,7 +55,7 @@ struct module;
  * @retval -rc error occurred
  */
 int control_init(const char *config, struct control_state **state,
-                 struct module *root_module, int force_ip_version);
+                 struct module *root_module);
 struct control_state *get_control_state(struct module *mod);
 void control_start(struct control_state *state);
 void control_done(struct control_state *s);

@@ -196,19 +196,23 @@ new_control_message(struct module *m)
 static void
 usage() {
         color_printf(TBOLD("Control Port") " usage:\n");
-        color_printf("\t" TBOLD(TRED("--control-port|-n <port>") "[:server|client]")
+        color_printf("\t" TBOLD(TRED("--control-port|-n <port>") "[opts]")
                      "\n");
         color_printf("\t" TBOLD("--control-port|-n help")
                      "\n");
         color_printf("\nwhere:\n");
         color_printf("\t" TBOLD("server") " - server mode (the default)\n");
         color_printf("\t" TBOLD("client") " - client mode\n");
+        color_printf("\t" TBOLD("ipv6") "   - listen on IPv6 (with V6_ONLY=0)\n");
         color_printf("\n");
         color_printf("If port number is not specified, a dynamic one is used.\n");
+        color_printf("\n");
+        color_printf("Listening implicitly on IPv4.\n");
 }
 
 static bool
-parse_control_port(char *config, int *control_port, int *connection_type)
+parse_control_port(char *config, int *control_port, int *connection_type,
+                   int *sock_domain)
 {
         char *endptr = nullptr;
         long val = strtol(config, &endptr, 10);
@@ -239,6 +243,8 @@ parse_control_port(char *config, int *control_port, int *connection_type)
                 } else if (!strcmp(item, "1") ||
                            IS_PREFIX_WO_VAL(item, "client")) {
                         *connection_type = 1;
+                } else if (!strcasecmp(item, "ipv6")) {
+                        *sock_domain = AF_INET6;
                 } else {
                         MSG(ERROR, "Unknown option: %s\n", item);
                         return false;
@@ -251,22 +257,21 @@ parse_control_port(char *config, int *control_port, int *connection_type)
  * from both IPv4 and IPv6 hosts. This behavior can be modified
  * using the IPPROTO_IPV6 level socket option IPV6_V6ONLY if required.*/
 static void
-set_bind_address(int ip_version, uint16_t network_port,
+set_bind_address(bool ipv6, uint16_t network_port,
                  struct sockaddr_storage *ss, socklen_t *s_len)
 {
-        if (ip_version == 4) {
-                struct sockaddr_in *s_in = (void *) ss;
-                s_in->sin_family         = AF_INET;
-                s_in->sin_addr.s_addr    = htonl(INADDR_ANY);
-                s_in->sin_port           = htons(network_port);
-                *s_len                   = sizeof *s_in;
-        } else {
-                assert(ip_version == 6);
+        if (ipv6) {
                 struct sockaddr_in6 *s_in6 = (void *) ss;
                 s_in6->sin6_family         = AF_INET6;
                 s_in6->sin6_addr           = in6addr_any;
                 s_in6->sin6_port           = htons(network_port);
                 *s_len                     = sizeof *s_in6;
+        } else {
+                struct sockaddr_in *s_in = (void *) ss;
+                s_in->sin_family         = AF_INET;
+                s_in->sin_addr.s_addr    = htonl(INADDR_ANY);
+                s_in->sin_port           = htons(network_port);
+                *s_len                   = sizeof *s_in;
         }
 }
 
@@ -275,7 +280,7 @@ ADD_TO_PARAM("control-report-audio-ch-count", "* control-report-audio-ch-count=<
 
 int
 control_init(const char *config, struct control_state **state,
-             struct module *root_module, int force_ip_version)
+             struct module *root_module)
 {
 #define HANDLE_ERROR                                                           \
         control_done(s);                                                       \
@@ -288,8 +293,10 @@ control_init(const char *config, struct control_state **state,
 
         int port = 0;
         int connection_type = 0;
+        int sock_domain = AF_INET;
         char *tmp = strdup(config);
-        bool parsed = parse_control_port(tmp, &port, &connection_type);
+        bool  parsed =
+            parse_control_port(tmp, &port, &connection_type, &sock_domain);
         free(tmp);
         if (!parsed) {
                 return -EXIT_FAIL_USAGE;
@@ -319,17 +326,7 @@ control_init(const char *config, struct control_state **state,
         }
 
         if(s->connection_type == SERVER) {
-                int ip_version = 6;
-                if (force_ip_version != 4) {
-                        s->socket_fd = socket(AF_INET6, SOCK_STREAM, 0);
-                        if (s->socket_fd == INVALID_SOCKET) {
-                                socket_error("Control socket - IPv6 not available");
-                        }
-                }
-                if (force_ip_version == 4 || (force_ip_version == 0 && s->socket_fd == INVALID_SOCKET && errno == EAFNOSUPPORT)) { // try IPv4
-                        ip_version = 4;
-                        s->socket_fd = socket(AF_INET, SOCK_STREAM, 0);
-                }
+                s->socket_fd = socket(sock_domain, SOCK_STREAM, 0);
                 if (s->socket_fd == INVALID_SOCKET) {
                         socket_error("Control socket - socket");
                         HANDLE_ERROR
@@ -342,15 +339,19 @@ control_init(const char *config, struct control_state **state,
                         socket_error("Control socket - setsockopt SO_REUSEADDR");
                 }
 
-                int ipv6only = 0;
-                if (ip_version == 6 && setsockopt(s->socket_fd, IPPROTO_IPV6, IPV6_V6ONLY, (char *)&ipv6only,
-                                        sizeof(ipv6only)) != 0) {
-                        socket_error("setsockopt IPV6_V6ONLY");
+                if (sock_domain == AF_INET6) {
+                        int ipv6only = 0;
+                        if (setsockopt(s->socket_fd, IPPROTO_IPV6, IPV6_V6ONLY,
+                                       (char *) &ipv6only,
+                                       sizeof(ipv6only)) != 0) {
+                                socket_error("setsockopt IPV6_V6ONLY");
+                        }
                 }
 
                 struct sockaddr_storage ss = { 0 };
                 socklen_t s_len = 0;
-                set_bind_address(ip_version, s->network_port, &ss, &s_len);
+                set_bind_address(sock_domain == AF_INET6, s->network_port, &ss,
+                                 &s_len);
                 rc = bind(s->socket_fd, (const struct sockaddr *) &ss, s_len);
                 if (rc != 0) {
                         socket_error("Control socket - bind");
@@ -363,7 +364,7 @@ control_init(const char *config, struct control_state **state,
                         }
                 }
         } else {
-                if (force_ip_version == 6) {
+                if (sock_domain == AF_INET6) {
                         log_msg(LOG_LEVEL_ERROR, "Control socket: IPv6 unimplemented in client mode!\n");
                         HANDLE_ERROR
                 }
