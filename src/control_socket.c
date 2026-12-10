@@ -192,6 +192,29 @@ new_control_message(struct module *m)
         }
 }
 
+/* setting address to in6addr_any allows connections to be established
+ * from both IPv4 and IPv6 hosts. This behavior can be modified
+ * using the IPPROTO_IPV6 level socket option IPV6_V6ONLY if required.*/
+static void
+set_bind_address(int ip_version, uint16_t network_port,
+                 struct sockaddr_storage *ss, socklen_t *s_len)
+{
+        if (ip_version == 4) {
+                struct sockaddr_in *s_in = (void *) ss;
+                s_in->sin_family         = AF_INET;
+                s_in->sin_addr.s_addr    = htonl(INADDR_ANY);
+                s_in->sin_port           = htons(network_port);
+                *s_len                   = sizeof *s_in;
+        } else {
+                assert(ip_version == 6);
+                struct sockaddr_in6 *s_in6 = (void *) ss;
+                s_in6->sin6_family         = AF_INET6;
+                s_in6->sin6_addr           = in6addr_any;
+                s_in6->sin6_port           = htons(network_port);
+                *s_len                     = sizeof *s_in6;
+        }
+}
+
 ADD_TO_PARAM("control-report-audio-ch-count", "* control-report-audio-ch-count=<count>\n"
                 "  The number of channels reported over control port.\n");
 
@@ -254,25 +277,9 @@ int control_init(int port, int connection_type, struct control_state **state, st
                         socket_error("setsockopt IPV6_V6ONLY");
                 }
 
-                /* setting address to in6addr_any allows connections to be established
-                 * from both IPv4 and IPv6 hosts. This behavior can be modified
-                 * using the IPPROTO_IPV6 level socket option IPV6_V6ONLY if required.*/
                 struct sockaddr_storage ss = { 0 };
                 socklen_t s_len = 0;
-                if (ip_version == 4) {
-                        struct sockaddr_in *s_in = (void *) &ss;
-                        s_in->sin_family = AF_INET;
-                        s_in->sin_addr.s_addr = htonl(INADDR_ANY);
-                        s_in->sin_port = htons(s->network_port);
-                        s_len = sizeof *s_in;
-                } else {
-                        struct sockaddr_in6 *s_in6 = (void *) &ss;
-                        s_in6->sin6_family = AF_INET6;
-                        s_in6->sin6_addr = in6addr_any;
-                        s_in6->sin6_port = htons(s->network_port);
-                        s_len = sizeof *s_in6;
-                }
-
+                set_bind_address(ip_version, s->network_port, &ss, &s_len);
                 rc = bind(s->socket_fd, (const struct sockaddr *) &ss, s_len);
                 if (rc != 0) {
                         socket_error("Control socket - bind");
