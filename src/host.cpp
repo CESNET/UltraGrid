@@ -790,6 +790,25 @@ static void probe_device(std::string_view cap_str, std::string const & name, con
         deleter ? deleter(devices) : free(devices);
 }
 
+static std::string json_escape(std::string_view str){
+        str = sv_trim_whitespace(str);
+        std::ostringstream oss;
+        oss << "\"";
+        for(char c : str){
+                switch(c){
+                case '\0': break;
+                case '\n': oss << "\\n"; break;
+                case '"': oss << "\\\""; break;
+                case '\t': break;
+                case '\r': break;
+                case '\\': oss << "\\"; break;
+                default: oss << c;
+                }
+        }
+        oss << "\"";
+        return oss.str();
+}
+
 static void probe_compress(std::string const & name, const void *mod) noexcept {
         auto vci = static_cast<const struct video_compress_info *>(mod);
 
@@ -806,8 +825,8 @@ static void probe_compress(std::string const & name, const void *mod) noexcept {
 
                         cout << "{"
                                 "\"display_name\":" << std::quoted(opt.display_name) << ", "
-                                "\"display_desc\":" << std::quoted(opt.display_desc) << ", "
-                                "\"placeholder_text\":" << std::quoted(opt.placeholder_text) << ", "
+                                "\"display_desc\":" << json_escape(opt.display_desc) << ", "
+                                "\"placeholder_text\":" << json_escape(opt.placeholder_text) << ", "
                                 "\"key\":" << std::quoted(opt.key) << ", "
                                 "\"opt_str\":" << std::quoted(opt.opt_str) << ", "
                                 "\"is_boolean\":\"" << (opt.is_boolean ? "t" : "f") << "\"}";
