@@ -1,3 +1,13 @@
+#### 1.10.9
+
+* audio testcard volume fix
+* CI build fixes (ximea, macos...)
+* fix SIGPIPE emitted on control_socket connect and immediate disconnect
+  (eg a port scan)
+* OpenSSL: fix hard coded IV len setting (eg. GCM uses 12 bytes, not 16 -
+  doesn't work in newer OpenSSL versions and neither if WolfSSL used
+  instead) + random init whole IV vec (not to leak stack contents)
+
 #### 1.10.8
 
 * Windows CI build fix
