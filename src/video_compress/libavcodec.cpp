@@ -37,12 +37,14 @@
 
 #define __STDC_CONSTANT_MACROS
 
+#include <algorithm> // for std::clamp
 #include <array>
 #include <cassert>
 #include <cinttypes>
 #include <cmath>
 #include <cstdint>
 #include <cstring>                        // for strcmp, strlen, strstr, strchr
+#include <functional> // for std::functional
 #include <list>
 #include <map>
 #include <regex>
