@@ -5,6 +5,7 @@
 #include "config_win32.h"
 #include "compat/platform_pipe.h"
 
+#include <functional> // for std::ref
 #include <stdlib.h>
 #include <stdio.h>
 #include <thread>

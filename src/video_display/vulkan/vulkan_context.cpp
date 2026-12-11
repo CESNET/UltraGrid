@@ -39,6 +39,7 @@
 #include <algorithm>            // for std::any_of, std::find_if
 #include <cassert>
 #include <iostream>
+#include <iterator> // for std::back_inserter
 #include "debug.h"
 
 #define MOD_NAME "[vulkan] "

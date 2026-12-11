@@ -65,6 +65,10 @@
 #include <utility>                                // for swap, move
 #include <vector>
 
+#ifdef _WIN32
+#include <type_traits> // for std::alignment_of
+#endif
+
 #include "control_socket.h"
 #include "debug.h"
 #include "hd-rum-translator/hd-rum-decompress.h"
