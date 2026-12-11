@@ -144,9 +144,13 @@ jobs:
     needs: prepare
     strategy:
       matrix:
-        os: [macos-15-intel, macos-15]
+        include:
+        - os: macos-15
+          runner_var: MACOS_ARM64_RUNNER # custom runner - repo var name
+        - os: macos-15-intel
+          runner_var: MACOS_X86_64_RUNNER # custom runner - repo var name
       fail-fast: false
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ vars[matrix.runner_var] || matrix.os }}
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       SDK_NONFREE_PATH: /private/var/tmp/sdks-nonfree
