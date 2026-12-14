@@ -42,6 +42,7 @@ EOF
                 ;;
         Windows)
                 pacman -Sy --noconfirm 7zip
+                pacman -Sy --noconfirm diffutils jq python
                 continuous_build_file=UltraGrid-continuous-win64.zip
                 release_pattern=win64
                 prepare() {
