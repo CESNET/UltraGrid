@@ -138,13 +138,8 @@ static void * stat_event_thread(void *args);
 static void send_response(fd_t fd, struct response *resp);
 static void print_control_help();
 
-// macOS (or BSD in general) compat
 #ifndef MSG_NOSIGNAL
-#ifdef SO_NOSIGPIPE
-#define MSG_NOSIGNAL SO_NOSIGPIPE // also a valid send() flag on macOS
-#else
 #define MSG_NOSIGNAL 0
-#endif
 #endif
 
 static ssize_t write_all(fd_t fd, const void *buf, size_t count)
@@ -189,6 +184,23 @@ static void new_message(struct module *m) {
                         log_msg(LOG_LEVEL_ERROR, "[control] Cannot write to pipe!\n");
                 }
         }
+}
+
+/// macOS < 11 compat - doesn't define MSG_NOSIGNAL so set to 0 and has no
+/// effect as a flag for send() - use the sockopt instead
+static void
+set_macos_nosigpipe_compat(fd_t fd)
+{
+#if defined SO_NOSIGPIPE && !MSG_NOSIGNAL
+        int val = 1;
+        int rc  = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE,
+                         (sso_val_type) &val, sizeof(val));
+        if (rc != 0) {
+                socket_error("Control socket - setsockopt SO_NOSIGPIPE");
+        }
+#else
+        (void) fd;
+#endif
 }
 
 ADD_TO_PARAM("control-report-audio-ch-count", "* control-report-audio-ch-count=<count>\n"
@@ -243,6 +255,8 @@ int control_init(int port, int connection_type, struct control_state **state, st
                                         sizeof(ipv6only)) != 0) {
                         socket_error("setsockopt IPV6_V6ONLY");
                 }
+
+                set_macos_nosigpipe_compat(s->socket_fd);
 
                 /* setting address to in6addr_any allows connections to be established
                  * from both IPv4 and IPv6 hosts. This behavior can be modified
@@ -311,6 +325,8 @@ int control_init(int port, int connection_type, struct control_state **state, st
                         MSG(ERROR, "Unable to connect to localhost:%d\n", s->network_port);
                         goto error;
                 }
+
+                set_macos_nosigpipe_compat(s->socket_fd);
         }
 
 
