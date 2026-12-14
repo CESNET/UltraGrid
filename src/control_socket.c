@@ -140,13 +140,8 @@ static void * stat_event_thread(void *args);
 static void send_response(fd_t fd, struct response *resp);
 static void control_print_commands();
 
-// macOS (or BSD in general) compat
 #ifndef MSG_NOSIGNAL
-#ifdef SO_NOSIGPIPE
-#define MSG_NOSIGNAL SO_NOSIGPIPE // also a valid send() flag on macOS
-#else
 #define MSG_NOSIGNAL 0
-#endif
 #endif
 
 static ssize_t write_all(fd_t fd, const void *buf, size_t count)
@@ -285,6 +280,23 @@ set_bind_address(bool ipv6, uint16_t network_port, bool loopback_only,
         }
 }
 
+/// macOS < 11 compat - doesn't define MSG_NOSIGNAL so set to 0 and has no
+/// effect as a flag for send() - use the sockopt instead
+static void
+set_macos_nosigpipe_compat(fd_t fd)
+{
+#if defined SO_NOSIGPIPE && !MSG_NOSIGNAL
+        int val = 1;
+        int rc  = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE,
+                         (sso_val_type) &val, sizeof(val));
+        if (rc != 0) {
+                socket_error("Control socket - setsockopt SO_NOSIGPIPE");
+        }
+#else
+        (void) fd;
+#endif
+}
+
 ADD_TO_PARAM("control-accept-global", "* control-accept-global\n"
                 "  [DEPRECATED] Open control socket to public network.\n");
 ADD_TO_PARAM("control-report-audio-ch-count", "* control-report-audio-ch-count=<count>\n"
@@ -352,6 +364,8 @@ control_init(const char *config, struct control_state **state,
                         socket_error("Control socket - setsockopt SO_REUSEADDR");
                 }
 
+                set_macos_nosigpipe_compat(s->socket_fd);
+
                 if (s->ipv6) {
                         int ipv6only = 0;
                         if (setsockopt(s->socket_fd, IPPROTO_IPV6, IPV6_V6ONLY,
@@ -413,6 +427,8 @@ control_init(const char *config, struct control_state **state,
                         MSG(ERROR, "Unable to connect to localhost:%d\n", s->network_port);
                         HANDLE_ERROR
                 }
+
+                set_macos_nosigpipe_compat(s->socket_fd);
         }
 
 
