@@ -29,8 +29,6 @@ jobs:
     steps:
     - uses: actions/checkout@main
     - name: Test continuous
-      shell: bash
       run: .github/scripts/run_scheduled_tests.sh
     - name: Test latest release
-      shell: bash
       run: .github/scripts/run_scheduled_tests.sh release

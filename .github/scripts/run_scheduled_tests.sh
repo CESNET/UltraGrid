@@ -41,10 +41,11 @@ EOF
                 run_reflector="$(pwd)/hd-rum-transcode"
                 ;;
         Windows)
+                pacman -Sy --noconfirm 7zip
                 continuous_build_file=UltraGrid-continuous-win64.zip
                 release_pattern=win64
                 prepare() {
-                        unzip UltraGrid-*-win64.zip
+                        7z x UltraGrid-*-win64.zip
                         run_uv=$(echo UltraGrid-*-win64/uv.exe)
                         run_reflector=$(echo UltraGrid-*-win64/hd-rum-transcode.exe)
                         run_uv=$(realpath "$run_uv")
